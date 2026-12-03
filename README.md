@@ -59,9 +59,10 @@ If anything differs from what was signed, the check fails and nothing moves. A s
 vault's counter, so the same signature never passes twice. The vault is never closed, so the counter never starts over.
 
 A vault's address is a PDA of the hash of its Falcon public key and a 32-byte domain, which clients set to the
-cluster's genesis hash. Nobody can create your vault with a different key, and one key gets a separate vault on each
-cluster. Creating a vault costs the rent-exempt minimum for its 1,104-byte account (`solana rent 1104` shows it for
-your cluster), and that SOL stays in the vault for good.
+cluster's genesis hash, so nobody can create your vault with a different key. The program has no built-in address:
+each cluster runs the same executable under its own program ID, which every vault address and every approval include,
+so an approval made on one cluster never works on another. Creating a vault costs the rent-exempt minimum for its
+1,104-byte account (`solana rent 1104` shows it for your cluster), and that SOL stays in the vault for good.
 
 | | Create a vault | Withdraw |
 |---|---|---|
@@ -71,8 +72,8 @@ your cluster), and that SOL stays in the vault for good.
 
 The compute ranges come from the verified build running in Mollusk. Creating a vault searches for its PDA bump, and
 Falcon's hash-to-point squeezes SHAKE256 eight or nine times, about 10,000 units each. A CLI withdrawal also creates
-the recipient's token account when needed; that whole transaction measured 188,705 compute units on a local validator,
-and clients request 300,000. Program errors are custom codes 6000 to 6009.
+the recipient's token account when needed; that whole transaction measured 188,705 to 195,391 compute units across
+local validator runs, and clients request 300,000. Program errors are custom codes 6000 to 6009.
 [`crates/interface/README.md`](crates/interface/README.md) lists them, with the whole protocol byte for byte.
 
 ## What it protects against
@@ -105,13 +106,17 @@ never runs with the vault's signature.
 A mint's freeze authority can freeze any account, including a vault's, and its mint authority can inflate supply.
 Those are the issuer's powers, outside what a vault can control.
 
+On the receiving side, a destination account that requires incoming memos cannot receive a withdrawal, because the
+vault's transfer carries no memo. With a Token-2022 transfer fee, the vault sends exactly the signed amount and the
+recipient's account receives it less the fee.
+
 The program moves tokens only. SOL sent straight to a vault's address stays in the vault account for good.
 
 ## Run it locally
 
 `scripts/demo-localnet.sh` runs the whole flow on a local validator in about 15 seconds. It needs Rust 1.89 or newer,
 the Solana CLI 4.2 or newer (`solana-test-validator` and `cargo build-sbf`), `spl-token` and Python 3. It works in a
-temporary directory and never touches your own keypairs.
+temporary directory, loads the program under a fresh program ID, and never touches your own keypairs.
 
 ```bash
 git clone https://github.com/humdonsolana/shorlock && cd shorlock
@@ -133,6 +138,10 @@ It mints a test token, creates a vault with a new Falcon-512 key, deposits 1,000
 
 It ends with `demo ok`.
 
+The `shorlock` CLI picks the program by the cluster's genesis hash: on devnet it uses Shorlock's deployment. Anywhere
+else, such as your own local validator, pass the program's address with `--program-id` or `SHORLOCK_PROGRAM_ID`. It
+refuses the devnet program ID on any other cluster, and refuses an approval made for another cluster or program.
+
 ## Build and test
 
 Rust 1.97 or newer (the Mollusk test dependencies require it), Solana CLI 4.2+ with `cargo build-sbf`, and Python 3:
@@ -146,7 +155,7 @@ python3 -I tests/reference/shorlock_ref.py --check crates/interface/tests/vector
 scripts/demo-localnet.sh
 ```
 
-`cargo test --workspace` runs 80 tests, 37 of them against the compiled program in Mollusk with real Falcon-512
+`cargo test --workspace` runs 111 tests, 57 of them against the compiled program in Mollusk with real Falcon-512
 signatures from PQClean and the real SPL Token and Token-2022 programs. [`tests/reference/shorlock_ref.py`](tests/reference/shorlock_ref.py) is an
 independent implementation of the vault address, account layout, instructions and signed digest that uses only the
 Python standard library. It writes the test vectors, and the Rust crate must reproduce every one byte for byte.
@@ -155,9 +164,9 @@ Python standard library. It writes the test vectors, and the Rust crate must rep
 
 | | |
 |---|---|
-| Program | `ShoriTPJzhFjmoomXvYHbu81aRrfki4NHGr8MHHNgLe` |
+| Program | Devnet: `ShoriTPJzhFjmoomXvYHbu81aRrfki4NHGr8MHHNgLe`. Mainnet will get its own program ID: the same executable runs under a different one on each cluster. |
 | Status | Not deployed yet. Devnet comes first; this table will list the deploy transaction, the source commit and the upgrade authority. |
-| Executable hash | `a8dea40664075f3b3d1a515aa0928b9e35489d9089072a8aa5a6085584b7876d` for the current source |
+| Executable hash | `7e8a5a799cc21e37f8c6fb9e720f1c1d3346feecca1dbbb4679570a4a84f8a31` for the program source of commit `169b865`, the same on every cluster |
 | Build image | `solanafoundation/solana-verifiable-build:4.3.0` (`sha256:12fd4c0a0790f0fc41ef74b0cdb6bccc167ba6137eb1adb749bac649481c86bd`) |
 | Audit | Not audited, and neither is `solana-falcon512` 0.2.1. Hold only what you can afford to lose. |
 
