@@ -68,12 +68,12 @@ so an approval made on one cluster never works on another. Creating a vault cost
 |---|---|---|
 | Instruction data | 930 bytes | 683 bytes |
 | Transaction as the CLI sends it (limit 1,232 bytes) | 1,207 bytes | 1,164 bytes |
-| Compute units, program only | 49,000 to 54,000 | 165,000 to 178,000 |
+| Compute units, program only | 49,000 to 54,000 | 165,000 to 179,000 |
 
 The compute ranges come from the verified build running in Mollusk. Creating a vault searches for its PDA bump, and
-Falcon's hash-to-point squeezes SHAKE256 eight or nine times, about 10,000 units each. A CLI withdrawal also creates
-the recipient's token account when needed; that whole transaction measured 188,705 to 195,391 compute units across
-local validator runs, and clients request 300,000. Program errors are custom codes 6000 to 6009.
+Falcon's hash-to-point squeezes SHAKE256 eight or nine times, about 10,000 units each. On devnet, a whole CLI
+withdrawal measured 189,069 compute units when it also created the recipient's token account and 169,751 when that
+account already existed; clients request 300,000. Program errors are custom codes 6000 to 6009.
 [`crates/interface/README.md`](crates/interface/README.md) lists them, with the whole protocol byte for byte.
 
 ## What it protects against
@@ -115,8 +115,9 @@ The program moves tokens only. SOL sent straight to a vault's address stays in t
 ## Run it locally
 
 `scripts/demo-localnet.sh` runs the whole flow on a local validator in about 15 seconds. It needs Rust 1.89 or newer,
-the Solana CLI 4.2 or newer (`solana-test-validator` and `cargo build-sbf`), `spl-token` and Python 3. It works in a
-temporary directory, loads the program under a fresh program ID, and never touches your own keypairs.
+the Solana CLI 4.2 or newer (`solana-test-validator` and `cargo build-sbf`), `spl-token` and Python 3; the first build
+downloads platform-tools v1.57. It works in a temporary directory, loads the program under a fresh program ID, and
+never touches your own keypairs.
 
 ```bash
 git clone https://github.com/humdonsolana/shorlock && cd shorlock
@@ -155,18 +156,23 @@ python3 -I tests/reference/shorlock_ref.py --check crates/interface/tests/vector
 scripts/demo-localnet.sh
 ```
 
-`cargo test --workspace` runs 111 tests, 57 of them against the compiled program in Mollusk with real Falcon-512
+`cargo test --workspace` runs 114 tests, 57 of them against the compiled program in Mollusk with real Falcon-512
 signatures from PQClean and the real SPL Token and Token-2022 programs. [`tests/reference/shorlock_ref.py`](tests/reference/shorlock_ref.py) is an
 independent implementation of the vault address, account layout, instructions and signed digest that uses only the
 Python standard library. It writes the test vectors, and the Rust crate must reproduce every one byte for byte.
+
+`scripts/build-program.sh` builds the program as SBPF v3, the only version devnet still accepts new programs in, with
+platform-tools v1.57 as the verified-build image does. It fails if any function's stack frame exceeds 4 KiB: v3 lays
+fixed 4 KiB frames end to end, so a larger one would overwrite its caller's.
 
 ## Verify a deployment
 
 | | |
 |---|---|
 | Program | Devnet: `ShoriTPJzhFjmoomXvYHbu81aRrfki4NHGr8MHHNgLe`. Mainnet will get its own program ID: the same executable runs under a different one on each cluster. |
-| Status | Not deployed yet. Devnet comes first; this table will list the deploy transaction, the source commit and the upgrade authority. |
-| Executable hash | `7e8a5a799cc21e37f8c6fb9e720f1c1d3346feecca1dbbb4679570a4a84f8a31` for the program source of commit `169b865`, the same on every cluster |
+| Status | Live on devnet since slot 529,154,482 (2026-12-03), deploy transaction `21frm3wgkvsKkRjz9XLHdyNQyGCqYHGr2rrFwh23aoWDumrPJ1P3oMYUnVJxGDMP6rjWhm4s6rN4W9RsytX2Kgcx`. Not on mainnet. |
+| Upgrade authority | `2rw9pUvaM1TV2bUEdJueeTv8uJKjCXFdC1Kx8qj5j3Z8`, held by the developer so devnet can take fixes. Whoever holds it can replace the program and every rule it enforces, so treat devnet vaults as test vaults. |
+| Executable hash | `64e3b27d0a22c3300e4ee0c99d4c7f515f63d5eb172a801c4f78d37b457ac682` for the program source of commit `169b865` built as SBPF v3, the same on every cluster |
 | Build image | `solanafoundation/solana-verifiable-build:4.3.0` (`sha256:12fd4c0a0790f0fc41ef74b0cdb6bccc167ba6137eb1adb749bac649481c86bd`) |
 | Audit | Not audited, and neither is `solana-falcon512` 0.2.1. Hold only what you can afford to lose. |
 
@@ -176,11 +182,12 @@ executable it produced:
 
 ```bash
 git clone https://github.com/humdonsolana/shorlock && cd shorlock
-solana-verify build --base-image solanafoundation/solana-verifiable-build:4.3.0 --library-name shorlock_vault "$PWD"
+solana-verify build --arch v3 --base-image solanafoundation/solana-verifiable-build:4.3.0 --library-name shorlock_vault "$PWD"
 solana-verify get-executable-hash target/deploy/shorlock_vault.so
+solana-verify get-program-hash -u devnet ShoriTPJzhFjmoomXvYHbu81aRrfki4NHGr8MHHNgLe
 ```
 
-Once the program is deployed, `solana-verify get-program-hash` on its address must print the same hash.
+The last two commands must print the same hash.
 
 ## Repository layout
 

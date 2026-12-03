@@ -52,7 +52,7 @@ The registered key never changes, and the vault is never closed: a closed and re
 | 3 | destination token account | writable |
 | 4 | token program (SPL Token or Token-2022) | |
 
-The fee payer is just the transaction's payer: anyone can relay a signed withdrawal. A withdrawal measures 165,000 to 185,000 compute units with either token program, depending on the build toolchain and on whether Falcon's hash-to-point squeezes SHAKE256 eight or nine times (about 10,000 each). Clients set a limit of 300,000, which also covers creating the destination's associated token account in the same transaction.
+The fee payer is just the transaction's payer: anyone can relay a signed withdrawal. A withdrawal measures 165,000 to 179,000 compute units with either token program, depending on whether Falcon's hash-to-point squeezes SHAKE256 eight or nine times (about 10,000 each). Clients set a limit of 300,000, which also covers creating the destination's associated token account in the same transaction.
 
 ## The signed digest
 
