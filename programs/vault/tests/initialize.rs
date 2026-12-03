@@ -1,10 +1,14 @@
 mod common;
 
-use common::{mollusk, program_id, system_account, vault_error, TestVault, VaultKey};
-use mollusk_svm::result::ProgramResult;
+use common::{
+    mollusk, other_deployment, program_account, program_id, spl_token, system_account, vault_error,
+    TestVault, VaultKey,
+};
+use mollusk_svm::{program::keyed_account_for_system_program, result::ProgramResult};
 use shorlock_interface::{VaultError, VaultHeader, PREPARED_KEY_RANGE, VAULT_LEN};
 use solana_account::Account;
 use solana_falcon512::Falcon512Pubkey;
+use solana_instruction::{error::InstructionError, AccountMeta};
 use solana_program_error::ProgramError;
 use solana_pubkey::Pubkey;
 
@@ -146,6 +150,81 @@ fn the_same_key_gets_a_separate_vault_in_each_domain() {
     assert_ne!(first.address, second.address);
     first.create(&mollusk);
     second.create(&mollusk);
+}
+
+#[test]
+fn works_at_whatever_address_it_is_deployed_at() {
+    // Each cluster runs the same executable under its own program ID. The vault
+    // belongs to the deployment that created it, at an address derived from it.
+    let mollusk = mollusk();
+    let key = VaultKey::generate();
+    let here = TestVault::new(&key.public, [7; 32]);
+    let there = TestVault::at(other_deployment(), &key.public, [7; 32]);
+    assert_ne!(there.address, here.address);
+
+    let vault = there.create(&mollusk);
+    assert_eq!(vault.owner, other_deployment());
+    let header = VaultHeader::from_account_data(&vault.data).unwrap();
+    assert_eq!(header.bump, there.bump);
+    assert_eq!(header.domain, [7; 32]);
+}
+
+#[test]
+fn the_payer_and_the_vault_must_be_writable() {
+    // Creating the vault debits the payer and writes the vault. Passed read-only,
+    // either one makes the runtime refuse the program's call to the System Program.
+    let mollusk = mollusk();
+    for index in [0, 1] {
+        let vault = TestVault::new(&VaultKey::generate().public, [7; 32]);
+        let payer = Pubkey::new_unique();
+        let mut instruction = vault.initialize_instruction(&payer);
+        instruction.accounts[index].is_writable = false;
+        let result = mollusk.process_instruction(
+            &instruction,
+            &vault.initialize_accounts(&payer, Account::default()),
+        );
+        assert_eq!(
+            result.program_result,
+            ProgramResult::UnknownError(InstructionError::PrivilegeEscalation),
+            "account {index} read-only"
+        );
+    }
+}
+
+#[test]
+fn creation_always_goes_through_the_system_program() {
+    // The third account is not trusted: the vault is created by calling the
+    // System Program at its fixed address. A decoy there changes nothing as long
+    // as the transaction includes the System Program; without it, creation fails.
+    let mollusk = mollusk();
+    let vault = TestVault::new(&VaultKey::generate().public, [7; 32]);
+    let payer = Pubkey::new_unique();
+    let decoy = (spl_token(), program_account(&spl_token()));
+    let mut instruction = vault.initialize_instruction(&payer);
+    instruction.accounts[2] = AccountMeta::new_readonly(decoy.0, false);
+    let mut accounts = vault.initialize_accounts(&payer, Account::default());
+    accounts[2] = decoy;
+
+    let mut with_system = instruction.clone();
+    with_system.accounts.push(AccountMeta::new_readonly(
+        keyed_account_for_system_program().0,
+        false,
+    ));
+    let mut all = accounts.clone();
+    all.push(keyed_account_for_system_program());
+    let result = mollusk.process_instruction(&with_system, &all);
+    assert_eq!(result.program_result, ProgramResult::Success);
+    assert_eq!(
+        result.get_account(&vault.address).unwrap().owner,
+        program_id()
+    );
+
+    assert_eq!(
+        mollusk
+            .process_instruction(&instruction, &accounts)
+            .program_result,
+        ProgramResult::Failure(ProgramError::NotEnoughAccountKeys)
+    );
 }
 
 #[test]

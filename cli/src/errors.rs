@@ -1,7 +1,7 @@
 use crate::{
     ix::{
-        ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, PROGRAM_ID, SYSTEM_PROGRAM,
-        TOKEN_2022_PROGRAM, TOKEN_PROGRAM,
+        ASSOCIATED_TOKEN_PROGRAM, COMPUTE_BUDGET_PROGRAM, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM,
+        TOKEN_PROGRAM,
     },
     token::is_token_program,
 };
@@ -81,9 +81,9 @@ fn named(table: &[&str], kind: &str, code: u32) -> String {
     }
 }
 
-fn program_name(program: &Address) -> String {
+fn program_name(program: &Address, shorlock: &Address) -> String {
     let known = [
-        (PROGRAM_ID, "the Shorlock program"),
+        (*shorlock, "the Shorlock program"),
         (TOKEN_PROGRAM, "the SPL Token program"),
         (TOKEN_2022_PROGRAM, "the Token-2022 program"),
         (
@@ -121,8 +121,9 @@ fn shorlock_error(instruction: &Instruction, code: u32) -> String {
     }
 }
 
-/// One line saying why a transaction failed, naming Shorlock's own errors.
-pub fn describe(err: &Value, instructions: &[Instruction]) -> String {
+/// One line saying why a transaction failed, naming the errors of `shorlock`, the Shorlock
+/// program on this cluster.
+pub fn describe(err: &Value, instructions: &[Instruction], shorlock: &Address) -> String {
     let Some(details) = err.get("InstructionError").and_then(Value::as_array) else {
         return format!("transaction error: {err}");
     };
@@ -142,18 +143,21 @@ pub fn describe(err: &Value, instructions: &[Instruction]) -> String {
         .and_then(Value::as_u64)
         .and_then(|code| u32::try_from(code).ok());
     match custom {
-        Some(code) if *program == PROGRAM_ID => shorlock_error(instruction, code),
+        Some(code) if program == shorlock => shorlock_error(instruction, code),
         Some(code) if is_token_program(program) => format!(
             "{} failed: {}",
-            program_name(program),
+            program_name(program, shorlock),
             named(&TOKEN_ERRORS, "token", code)
         ),
         Some(code) if *program == SYSTEM_PROGRAM => format!(
             "the system program failed: {}",
             named(&SYSTEM_ERRORS, "system", code)
         ),
-        Some(code) => format!("{} failed with custom error {code}", program_name(program)),
-        None => format!("{} failed: {detail}", program_name(program)),
+        Some(code) => format!(
+            "{} failed with custom error {code}",
+            program_name(program, shorlock)
+        ),
+        None => format!("{} failed: {detail}", program_name(program, shorlock)),
     }
 }
 
@@ -161,6 +165,9 @@ pub fn describe(err: &Value, instructions: &[Instruction]) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The Shorlock program on the cluster under test.
+    const SHORLOCK: Address = Address::new_from_array([7; 32]);
 
     fn instruction(program_id: Address, data: Vec<u8>) -> Instruction {
         Instruction {
@@ -175,8 +182,8 @@ mod tests {
         vec![
             instruction(COMPUTE_BUDGET_PROGRAM, vec![2]),
             instruction(ASSOCIATED_TOKEN_PROGRAM, vec![1]),
-            instruction(PROGRAM_ID, vec![WITHDRAW]),
-            instruction(PROGRAM_ID, vec![INITIALIZE_VAULT]),
+            instruction(SHORLOCK, vec![WITHDRAW]),
+            instruction(SHORLOCK, vec![INITIALIZE_VAULT]),
             instruction(TOKEN_PROGRAM, vec![12]),
         ]
     }
@@ -185,67 +192,77 @@ mod tests {
         json!({ "InstructionError": [index, { "Custom": code }] })
     }
 
+    fn described(err: &Value) -> String {
+        describe(err, &instructions(), &SHORLOCK)
+    }
+
     #[test]
     fn names_every_vault_error() {
         for (offset, error) in VaultError::ALL.into_iter().enumerate() {
             let code = 6000 + u32::try_from(offset).unwrap();
             assert_eq!(error as u32, code);
-            let text = describe(&custom(2, code), &instructions());
+            let text = described(&custom(2, code));
             assert!(text.starts_with(error.name()), "{text}");
             assert!(text.contains(meaning(error)), "{text}");
         }
         assert_eq!(
-            describe(&custom(2, 6009), &instructions()),
+            described(&custom(2, 6009)),
             "InvalidSignature (Shorlock error 6009): the Falcon-512 signature does not match this exact withdrawal"
         );
-        assert!(describe(&custom(2, 6008), &instructions()).starts_with("ApprovalExpired"));
+        assert!(described(&custom(2, 6008)).starts_with("ApprovalExpired"));
     }
 
     #[test]
     fn names_errors_passed_through_from_cpi() {
         assert_eq!(
-            describe(&custom(2, 1), &instructions()),
+            described(&custom(2, 1)),
             "the token program refused the transfer: InsufficientFunds (token error 1)"
         );
         assert_eq!(
-            describe(&custom(2, 17), &instructions()),
+            described(&custom(2, 17)),
             "the token program refused the transfer: AccountFrozen (token error 17)"
         );
         assert_eq!(
-            describe(&custom(2, 99), &instructions()),
+            described(&custom(2, 99)),
             "the token program refused the transfer: token error 99"
         );
         assert_eq!(
-            describe(&custom(3, 0), &instructions()),
+            described(&custom(3, 0)),
             "the system program refused to create the vault: AccountAlreadyInUse (system error 0)"
         );
-        assert!(!describe(&custom(2, 1), &instructions()).contains("Shorlock error"));
+        assert!(!described(&custom(2, 1)).contains("Shorlock error"));
     }
 
     #[test]
     fn names_other_programs() {
         assert_eq!(
-            describe(&custom(4, 4), &instructions()),
+            described(&custom(4, 4)),
             "the SPL Token program failed: OwnerMismatch (token error 4)"
         );
         assert_eq!(
-            describe(&custom(1, 3), &instructions()),
+            described(&custom(1, 3)),
             "the associated token account program failed with custom error 3"
         );
         assert_eq!(
-            describe(
-                &json!({ "InstructionError": [2, "InvalidInstructionData"] }),
-                &instructions()
-            ),
+            described(&json!({ "InstructionError": [2, "InvalidInstructionData"] })),
             "the Shorlock program failed: \"InvalidInstructionData\""
         );
         assert_eq!(
-            describe(&json!("BlockhashNotFound"), &instructions()),
+            described(&json!("BlockhashNotFound")),
             "transaction error: \"BlockhashNotFound\""
         );
         assert_eq!(
-            describe(&custom(9, 1), &instructions()),
+            described(&custom(9, 1)),
             "instruction 9 failed: {\"Custom\":1}"
+        );
+    }
+
+    #[test]
+    fn names_only_this_clusters_shorlock_program() {
+        let elsewhere = Address::new_from_array([8; 32]);
+        assert_eq!(
+            describe(&custom(2, 6009), &instructions(), &elsewhere),
+            format!("program {SHORLOCK} failed with custom error 6009")
         );
     }
 }

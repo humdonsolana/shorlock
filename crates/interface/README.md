@@ -1,6 +1,6 @@
 # shorlock-interface
 
-Everything the program and its clients must agree on, in one place: the program id, the vault address, the 1,104-byte vault account, the two instructions and the digest a vault key signs. `no_std`; with the `host` feature it adds `HostSha256` for clients and tests.
+Everything the program and its clients must agree on, in one place: the vault address, the 1,104-byte vault account, the two instructions, the digest a vault key signs, and the program ID of each public deployment. `no_std`; with the `host` feature it adds `HostSha256` for clients and tests.
 
 Changing anything below changes the protocol. Open an issue first.
 
@@ -11,7 +11,11 @@ key_hash = SHA-256("SHORLOCK-v1" || 0x01 || falcon_public_key)     // 897-byte s
 vault    = PDA(program_id, ["vault", key_hash, domain])
 ```
 
-`domain` is 32 bytes chosen at creation. Clients use the cluster's genesis hash, so one key gets a different vault, and different approvals, on each cluster. The address commits to the key, so nobody can create a vault at your address with a different key.
+`domain` is 32 bytes chosen at creation; clients use the cluster's genesis hash. The address commits to the key, so nobody can create a vault at your address with a different key.
+
+## Program ID
+
+The program has no built-in address. It derives vaults under, owns accounts as, and checks approvals against the address it is deployed at, so each cluster runs the same executable under its own program ID, and `program_id` in the signed digest is that address. Never deploy one program ID on two clusters: whoever creates a vault chooses its domain, so on a cluster sharing a program ID with another, anyone could create a vault at the address of the other cluster's vault and replay its public approvals there. `DEVNET_PROGRAM_ID` in this crate is the devnet deployment; mainnet will get its own.
 
 ## Vault account (1,104 bytes, owned by the program)
 
@@ -90,3 +94,5 @@ Shorlock's guarantee covers any SPL Token mint, and Token-2022 mints with no ext
 The program itself withdraws any balance its vault holds, whatever the mint. Deposits are plain token transfers that never pass through it, so refusing a mint at withdrawal would protect nothing and would only lock tokens in for good. It forwards exactly four accounts to `transfer_checked`, so a mint with an active transfer hook fails closed: its hook never runs with the vault's signature.
 
 A mint's freeze authority can freeze any account, including a vault's, and its mint authority can inflate supply. Those are the issuer's powers, outside what a vault can control.
+
+On the receiving side, a destination account that requires incoming memos cannot receive a withdrawal, because the vault's transfer carries no memo. With a Token-2022 transfer fee, the vault sends exactly the signed amount and the recipient's account receives it less the fee.

@@ -141,11 +141,11 @@ impl Approval {
 mod tests {
     use super::*;
     use crate::key::{verify, VaultKey};
-    use shorlock_interface::{HostSha256, ID, TOKEN_PROGRAM_ID};
+    use shorlock_interface::{HostSha256, DEVNET_PROGRAM_ID, TOKEN_PROGRAM_ID};
 
     fn withdrawal() -> Withdrawal {
         Withdrawal {
-            program_id: ID,
+            program_id: DEVNET_PROGRAM_ID,
             vault: [1; 32],
             token_program: TOKEN_PROGRAM_ID,
             mint: [3; 32],

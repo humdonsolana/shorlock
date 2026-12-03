@@ -1,6 +1,7 @@
 use crate::{errors, ix, rpc::Rpc};
 use anyhow::{anyhow, bail, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
+use solana_address::Address;
 use solana_hash::Hash;
 use solana_instruction::Instruction;
 use solana_keypair::Keypair;
@@ -28,6 +29,8 @@ pub struct TxConfig {
     pub priority_fee: Option<u64>,
     /// Simulate before sending, and stop with the program's error and logs if it fails.
     pub simulate: bool,
+    /// The Shorlock program on this cluster, so failures name its errors.
+    pub shorlock: Address,
 }
 
 impl TxConfig {
@@ -104,7 +107,7 @@ pub fn submit(
                 if let Some(err) = status.err {
                     bail!(
                         "transaction {signature} failed: {}",
-                        errors::describe(&err, &all)
+                        errors::describe(&err, &all, &config.shorlock)
                     );
                 }
                 if status.is_confirmed() {
@@ -119,7 +122,7 @@ pub fn submit(
             let simulation = rpc.simulate(&encoded)?;
             if let Some(err) = simulation.err {
                 return Err(SimulationFailed {
-                    description: errors::describe(&err, &all),
+                    description: errors::describe(&err, &all, &config.shorlock),
                     logs: simulation.logs.unwrap_or_default(),
                 }
                 .into());
@@ -141,7 +144,7 @@ pub fn submit(
                     if let Some(err) = status.err {
                         bail!(
                             "transaction {signature} failed: {}",
-                            errors::describe(&err, &all)
+                            errors::describe(&err, &all, &config.shorlock)
                         );
                     }
                     if status.is_confirmed() {
@@ -163,8 +166,9 @@ pub fn submit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shorlock_interface::{Withdrawal, ID, SIGNATURE_LEN, TOKEN_PROGRAM_ID};
-    use solana_address::Address;
+    use shorlock_interface::{Withdrawal, DEVNET_PROGRAM_ID, SIGNATURE_LEN, TOKEN_PROGRAM_ID};
+
+    const SHORLOCK: Address = Address::new_from_array(DEVNET_PROGRAM_ID);
 
     fn withdraw_instructions(payer: &Address) -> Vec<Instruction> {
         let mint = Address::new_from_array([3; 32]);
@@ -172,7 +176,7 @@ mod tests {
         let vault = Address::new_from_array([1; 32]);
         let destination = ix::associated_token_address(&recipient, &mint, &ix::TOKEN_PROGRAM);
         let withdrawal = Withdrawal {
-            program_id: ID,
+            program_id: SHORLOCK.to_bytes(),
             vault: vault.to_bytes(),
             token_program: TOKEN_PROGRAM_ID,
             mint: mint.to_bytes(),
@@ -208,11 +212,13 @@ mod tests {
             compute_unit_limit: Some(CU_VAULT),
             priority_fee: None,
             simulate: true,
+            shorlock: SHORLOCK,
         });
         let with_fee = size(&TxConfig {
             compute_unit_limit: Some(CU_VAULT),
             priority_fee: Some(u64::MAX),
             simulate: true,
+            shorlock: SHORLOCK,
         });
         println!("withdraw transaction: {plain} bytes, {with_fee} with a priority fee (limit {LEGACY_SIZE_LIMIT})");
         assert!(plain <= LEGACY_SIZE_LIMIT);
@@ -226,9 +232,11 @@ mod tests {
             compute_unit_limit: Some(CU_VAULT),
             priority_fee: Some(u64::MAX),
             simulate: true,
+            shorlock: SHORLOCK,
         }
         .budget_instructions();
         all.push(ix::initialize_vault(
+            &SHORLOCK,
             &payer.pubkey(),
             &Address::new_from_array([1; 32]),
             &[2; 32],
@@ -261,6 +269,7 @@ mod tests {
             compute_unit_limit: None,
             priority_fee: None,
             simulate: true,
+            shorlock: SHORLOCK,
         }
         .budget_instructions()
         .is_empty());
@@ -268,6 +277,7 @@ mod tests {
             compute_unit_limit: Some(CU_VAULT),
             priority_fee: Some(7),
             simulate: true,
+            shorlock: SHORLOCK,
         }
         .budget_instructions();
         assert_eq!(both.len(), 2);

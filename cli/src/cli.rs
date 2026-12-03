@@ -1,12 +1,14 @@
 use crate::{
+    cluster::{self, Cluster},
     commands,
     config::{self, Paths},
     key::VaultKey,
-    rpc::Rpc,
+    rpc::{parse_address, Rpc},
     tx::TxConfig,
 };
 use anyhow::{anyhow, Result};
 use clap::{Args, Parser, Subcommand};
+use solana_address::Address;
 use solana_keypair::{read_keypair_file, Keypair};
 use std::path::PathBuf;
 
@@ -25,6 +27,15 @@ pub struct Cli {
         value_parser = config::resolve_url
     )]
     pub url: String,
+    /// Address of the Shorlock program on this cluster [default: the cluster's known deployment]
+    #[arg(
+        long,
+        global = true,
+        env = "SHORLOCK_PROGRAM_ID",
+        value_name = "ADDRESS",
+        value_parser = parse_address
+    )]
+    pub program_id: Option<Address>,
     /// Solana keypair that pays fees and owns the tokens you deposit [default: ~/.config/solana/id.json]
     #[arg(
         long,
@@ -48,7 +59,7 @@ pub struct Cli {
 pub enum Command {
     /// Generate your Falcon-512 vault key and save it in the config directory
     Keygen,
-    /// Print the Shorlock program id this client uses
+    /// Print the Shorlock program ID this client uses on this cluster
     ProgramId,
     /// Print your vault's address on this cluster
     Address,
@@ -116,10 +127,20 @@ pub struct Context {
     pub rpc: Rpc,
     pub paths: Paths,
     keypair: Option<PathBuf>,
+    program_id: Option<Address>,
     priority_fee: Option<u64>,
 }
 
 impl Context {
+    /// Reads the cluster's genesis hash and resolves the Shorlock program to use there.
+    pub fn cluster(&self) -> Result<Cluster> {
+        let genesis = self.rpc.genesis_hash()?.to_bytes();
+        Ok(Cluster {
+            genesis,
+            program: cluster::resolve_program(&genesis, self.program_id)?,
+        })
+    }
+
     pub fn fee_payer(&self) -> Result<Keypair> {
         let path = match &self.keypair {
             Some(path) => path.clone(),
@@ -133,11 +154,17 @@ impl Context {
         VaultKey::load(&self.paths.key())
     }
 
-    pub fn tx_config(&self, compute_unit_limit: u32, simulate: bool) -> TxConfig {
+    pub fn tx_config(
+        &self,
+        cluster: &Cluster,
+        compute_unit_limit: u32,
+        simulate: bool,
+    ) -> TxConfig {
         TxConfig {
             compute_unit_limit: Some(compute_unit_limit),
             priority_fee: self.priority_fee,
             simulate,
+            shorlock: cluster.program,
         }
     }
 }
@@ -148,14 +175,12 @@ pub fn run() -> Result<()> {
         rpc: Rpc::new(cli.url),
         paths: Paths::new(cli.config_dir)?,
         keypair: cli.keypair,
+        program_id: cli.program_id,
         priority_fee: cli.priority_fee,
     };
     match cli.command {
         Command::Keygen => commands::keygen(&ctx),
-        Command::ProgramId => {
-            commands::program_id();
-            Ok(())
-        }
+        Command::ProgramId => commands::program_id(&ctx),
         Command::Address => commands::address(&ctx),
         Command::Create => commands::create(&ctx),
         Command::Deposit { mint, amount } => commands::deposit(&ctx, &mint, &amount),
@@ -217,5 +242,18 @@ mod tests {
         };
         assert_eq!(args.expires_in, 600);
         assert!(Cli::try_parse_from(["shorlock", "-u", "nowhere", "balance"]).is_err());
+    }
+
+    #[test]
+    fn parses_a_program_id_before_or_after_the_command() {
+        let program = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T";
+        for args in [
+            ["shorlock", "--program-id", program, "status"],
+            ["shorlock", "status", "--program-id", program],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert_eq!(cli.program_id, Some(Address::from_str_const(program)));
+        }
+        assert!(Cli::try_parse_from(["shorlock", "--program-id", "nowhere", "status"]).is_err());
     }
 }

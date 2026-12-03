@@ -17,8 +17,12 @@ pub trait Sha256 {
     fn hashv(parts: &[&[u8]]) -> Hash;
 }
 
-/// Program id (`ShoriTPJzhFjmoomXvYHbu81aRrfki4NHGr8MHHNgLe`).
-pub const ID: [u8; 32] = [
+/// Program ID of the devnet deployment (`ShoriTPJzhFjmoomXvYHbu81aRrfki4NHGr8MHHNgLe`).
+///
+/// The program itself has no built-in address: each cluster runs it under its
+/// own program ID, which every vault address and approval include. This ID is
+/// never deployed anywhere but devnet.
+pub const DEVNET_PROGRAM_ID: [u8; 32] = [
     6, 149, 169, 110, 190, 43, 30, 231, 66, 136, 87, 174, 217, 252, 4, 163, 253, 168, 125, 4, 10,
     94, 119, 174, 51, 183, 218, 177, 187, 235, 106, 183,
 ];

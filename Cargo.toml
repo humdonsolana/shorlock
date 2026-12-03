@@ -23,9 +23,10 @@ sha2 = "0.11.0"
 overflow-checks = true
 
 # The Falcon verifier is written overflow-clean: intended wraps are explicit
-# `wrapping_*` calls and every input is range-checked (signature coefficients
-# within ±2047, hash-to-point output below q, the norm summed in u64). Overflow
-# checks there change no result; they cost about 134,000 compute units per
-# withdrawal. Shorlock's own crates keep them.
+# `wrapping_*` calls, and its inputs are bounded (signature coefficients within
+# ±2047, hash-to-point output below 5q, stored key coefficients below q), which
+# keeps every intermediate NTT value inside the offsets it adds; the norm sums in
+# u64. Overflow checks there change no result; they cost about 134,000 compute
+# units per withdrawal. Shorlock's own crates keep them.
 [profile.release.package.solana-falcon512]
 overflow-checks = false

@@ -1,14 +1,14 @@
-use crate::{error::fail, hash::ProgramSha256, token, PROGRAM_ID};
+use crate::{error::fail, hash::ProgramSha256, token};
 use pinocchio::{
     cpi::{invoke_signed, Seed, Signer},
     error::ProgramError,
     instruction::{InstructionAccount, InstructionView},
     sysvars::{clock::Clock, Sysvar},
-    AccountView, ProgramResult,
+    AccountView, Address, ProgramResult,
 };
 use shorlock_interface::{
-    Hash, VaultError, VaultHeader, Withdrawal, COUNTER_RANGE, ID, PREPARED_KEY_RANGE,
-    SIGNATURE_LEN, VAULT_SEED,
+    Hash, VaultError, VaultHeader, Withdrawal, COUNTER_RANGE, PREPARED_KEY_RANGE, SIGNATURE_LEN,
+    VAULT_SEED,
 };
 use solana_falcon512::{Falcon512PreparedPubkey, Falcon512Signature};
 
@@ -18,6 +18,7 @@ const TRANSFER_CHECKED: u8 = 12;
 /// Moves exactly `amount` from the vault's token account if the vault key signed
 /// this transfer at the vault's current counter, then advances the counter.
 pub fn withdraw(
+    program_id: &Address,
     accounts: &mut [AccountView],
     amount: u64,
     expiry_slot: u64,
@@ -32,11 +33,11 @@ pub fn withdraw(
     if Clock::get()?.slot > expiry_slot {
         return Err(fail(VaultError::ApprovalExpired));
     }
-    let header = load_vault(vault)?;
+    let header = load_vault(program_id, vault)?;
     let tokens = token::check(token_program, mint, source, destination, vault.address())?;
 
     let digest = Withdrawal {
-        program_id: ID,
+        program_id: *program_id.as_array(),
         vault: *vault.address().as_array(),
         token_program: *token_program.address().as_array(),
         mint: *mint.address().as_array(),
@@ -88,8 +89,8 @@ pub fn withdraw(
     )
 }
 
-fn load_vault(vault: &AccountView) -> Result<VaultHeader, ProgramError> {
-    if !vault.owned_by(&PROGRAM_ID) || !vault.is_writable() {
+fn load_vault(program_id: &Address, vault: &AccountView) -> Result<VaultHeader, ProgramError> {
+    if !vault.owned_by(program_id) || !vault.is_writable() {
         return Err(fail(VaultError::InvalidVault));
     }
     let data = vault.try_borrow()?;

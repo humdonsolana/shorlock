@@ -65,7 +65,7 @@ fn vectors() -> Vec<Vector> {
 #[test]
 fn matches_python_reference() {
     let vectors = vectors();
-    assert_eq!(vectors.len(), 5);
+    assert_eq!(vectors.len(), 6);
     for v in &vectors {
         let label = v.label.as_str();
         let program_id = address(&v.program_id);
@@ -156,12 +156,16 @@ fn matches_python_reference() {
 }
 
 #[test]
-fn one_key_gets_a_different_vault_on_each_cluster() {
+fn one_key_gets_a_different_vault_in_each_domain_and_deployment() {
     let vectors = vectors();
-    let (mainnet, devnet) = (&vectors[0], &vectors[1]);
-    assert_eq!(mainnet.public_key, devnet.public_key);
-    assert_eq!(mainnet.program_id, devnet.program_id);
-    assert_ne!(mainnet.domain, devnet.domain);
-    assert_ne!(mainnet.vault, devnet.vault);
-    assert_ne!(mainnet.digest, devnet.digest);
+    let (first, other_domain, other_deployment) = (&vectors[0], &vectors[1], &vectors[2]);
+    assert_eq!(first.program_id, other_domain.program_id);
+    assert_ne!(first.domain, other_domain.domain);
+    assert_ne!(first.program_id, other_deployment.program_id);
+    assert_eq!(first.domain, other_deployment.domain);
+    for other in [other_domain, other_deployment] {
+        assert_eq!(first.public_key, other.public_key);
+        assert_ne!(first.vault, other.vault);
+        assert_ne!(first.digest, other.digest);
+    }
 }

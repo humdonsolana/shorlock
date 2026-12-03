@@ -84,7 +84,11 @@ field() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))[sy
 step "build the program and the CLI"
 "$ROOT/scripts/build-program.sh"
 cargo build --release -p shorlock --manifest-path "$ROOT/Cargo.toml"
-PROGRAM_ID=$("$SHORLOCK" program-id)
+# This validator gets a program ID of its own: a deployment's ID is never reused on another
+# cluster, so approvals cannot cross between them. Every shorlock call below reads it.
+solana-keygen new --no-bip39-passphrase --silent --outfile "$WORK/program.json"
+PROGRAM_ID=$(solana-keygen pubkey "$WORK/program.json")
+export SHORLOCK_PROGRAM_ID=$PROGRAM_ID
 
 step "start a local validator with Shorlock at $PROGRAM_ID (no upgrade authority)"
 if solana cluster-version -u "$URL" >/dev/null 2>&1; then

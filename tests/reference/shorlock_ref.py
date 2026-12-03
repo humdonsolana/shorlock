@@ -254,17 +254,22 @@ DEVNET_GENESIS = b58decode32("EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG")
 
 def generate() -> list[dict]:
     shared = b58encode(expand("shared/program", 32))
+    other = b58encode(expand("other/program", 32))
     inputs = [
         case("spl-token-first-withdrawal", TOKEN_PROGRAM, 100_000_000, 0, 1_000, MAINNET_GENESIS, shared),
-        case("spl-token-same-key-on-devnet", TOKEN_PROGRAM, 100_000_000, 0, 1_000, DEVNET_GENESIS, shared),
+        case("spl-token-same-key-other-domain", TOKEN_PROGRAM, 100_000_000, 0, 1_000, DEVNET_GENESIS, shared),
+        case("spl-token-same-key-other-deployment", TOKEN_PROGRAM, 100_000_000, 0, 1_000, MAINNET_GENESIS, other),
         case("token-2022-later-withdrawal", TOKEN_2022_PROGRAM, 42, 7, 350_000_000),
         case("largest-values", TOKEN_PROGRAM, U64_MAX, U64_MAX - 1, U64_MAX),
         case("smallest-values", TOKEN_2022_PROGRAM, 1, 0, 0, bytes(32)),
     ]
-    # Same key and program on two clusters: the vault must differ with the domain.
-    inputs[1]["public_key"] = inputs[0]["public_key"]
+    # The first key again, in another domain and then under another deployment of
+    # the program: each gives it a different vault.
+    for again in inputs[1:3]:
+        again["public_key"] = inputs[0]["public_key"]
     cases = [vector(item) for item in inputs]
     assert cases[0]["vault"] != cases[1]["vault"]
+    assert cases[0]["vault"] != cases[2]["vault"]
     return cases
 
 

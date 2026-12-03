@@ -10,7 +10,7 @@ mod processor;
 mod token;
 
 use pinocchio::{error::ProgramError, AccountView, Address, ProgramResult};
-use shorlock_interface::{Instruction, ID};
+use shorlock_interface::Instruction;
 
 #[cfg(target_os = "solana")]
 pinocchio::program_entrypoint!(process_instruction);
@@ -19,27 +19,26 @@ pinocchio::default_allocator!();
 #[cfg(target_os = "solana")]
 pinocchio::nostd_panic_handler!();
 
-/// Program id.
-pub const PROGRAM_ID: Address = Address::new_from_array(ID);
-
 /// Dispatches one instruction.
+///
+/// The program has no built-in address. It derives vaults from, owns accounts as,
+/// and checks approvals against the address it is deployed at, so each cluster
+/// runs the same executable under its own program ID and an approval for one
+/// deployment never verifies at another.
 #[inline(never)]
 pub fn process_instruction(
     program_id: &Address,
     accounts: &mut [AccountView],
     data: &[u8],
 ) -> ProgramResult {
-    if program_id != &PROGRAM_ID {
-        return Err(ProgramError::IncorrectProgramId);
-    }
     match Instruction::parse(data).ok_or(ProgramError::InvalidInstructionData)? {
         Instruction::InitializeVault { domain, public_key } => {
-            processor::initialize_vault(accounts, domain, public_key)
+            processor::initialize_vault(program_id, accounts, domain, public_key)
         }
         Instruction::Withdraw {
             amount,
             expiry_slot,
             signature,
-        } => processor::withdraw(accounts, amount, expiry_slot, signature),
+        } => processor::withdraw(program_id, accounts, amount, expiry_slot, signature),
     }
 }

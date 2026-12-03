@@ -1,11 +1,10 @@
 use shorlock_interface::{
-    encode_initialize_vault, encode_withdraw, Hash, Withdrawal, ID, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+    encode_initialize_vault, encode_withdraw, Hash, Withdrawal, PUBLIC_KEY_LEN, SIGNATURE_LEN,
     TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, VAULT_SEED,
 };
 use solana_address::Address;
 use solana_instruction::{AccountMeta, Instruction};
 
-pub const PROGRAM_ID: Address = Address::new_from_array(ID);
 pub const SYSTEM_PROGRAM: Address = Address::from_str_const("11111111111111111111111111111111");
 pub const TOKEN_PROGRAM: Address = Address::new_from_array(TOKEN_PROGRAM_ID);
 pub const TOKEN_2022_PROGRAM: Address = Address::new_from_array(TOKEN_2022_PROGRAM_ID);
@@ -14,9 +13,10 @@ pub const ASSOCIATED_TOKEN_PROGRAM: Address =
 pub const COMPUTE_BUDGET_PROGRAM: Address =
     Address::from_str_const("ComputeBudget111111111111111111111111111111");
 
-/// The vault for a key fingerprint in a domain: `PDA(["vault", key_hash, domain])`.
-pub fn vault_address(key_hash: &Hash, domain: &Hash) -> Address {
-    Address::find_program_address(&[VAULT_SEED, key_hash, domain], &PROGRAM_ID).0
+/// The vault for a key fingerprint in a domain under the Shorlock program `program`:
+/// `PDA(program, ["vault", key_hash, domain])`.
+pub fn vault_address(program: &Address, key_hash: &Hash, domain: &Hash) -> Address {
+    Address::find_program_address(&[VAULT_SEED, key_hash, domain], program).0
 }
 
 pub fn associated_token_address(
@@ -96,13 +96,14 @@ pub fn set_compute_unit_price(micro_lamports: u64) -> Instruction {
 }
 
 pub fn initialize_vault(
+    program: &Address,
     payer: &Address,
     vault: &Address,
     domain: &Hash,
     public_key: &[u8; PUBLIC_KEY_LEN],
 ) -> Instruction {
     Instruction {
-        program_id: PROGRAM_ID,
+        program_id: *program,
         accounts: vec![
             AccountMeta::new(*payer, true),
             AccountMeta::new(*vault, false),
@@ -112,10 +113,11 @@ pub fn initialize_vault(
     }
 }
 
-/// The `Withdraw` instruction for a signed withdrawal; no account signs it.
+/// The `Withdraw` instruction for a signed withdrawal, sent to the program it was signed
+/// for; no account signs it.
 pub fn withdraw(withdrawal: &Withdrawal, signature: &[u8; SIGNATURE_LEN]) -> Instruction {
     Instruction {
-        program_id: PROGRAM_ID,
+        program_id: Address::new_from_array(withdrawal.program_id),
         accounts: vec![
             AccountMeta::new(Address::new_from_array(withdrawal.vault), false),
             AccountMeta::new(Address::new_from_array(withdrawal.source), false),
@@ -138,7 +140,7 @@ mod tests {
 
     fn withdrawal() -> Withdrawal {
         Withdrawal {
-            program_id: ID,
+            program_id: [2; 32],
             vault: [1; 32],
             token_program: TOKEN_PROGRAM_ID,
             mint: [3; 32],
@@ -167,7 +169,7 @@ mod tests {
     fn withdraw_accounts_follow_the_interface() {
         let signature = [7u8; SIGNATURE_LEN];
         let ix = withdraw(&withdrawal(), &signature);
-        assert_eq!(ix.program_id, PROGRAM_ID);
+        assert_eq!(ix.program_id, addr(2));
         let expected = [
             (addr(1), true),
             (addr(4), true),
@@ -195,7 +197,8 @@ mod tests {
     #[test]
     fn initialize_accounts_follow_the_interface() {
         let key = [9u8; PUBLIC_KEY_LEN];
-        let ix = initialize_vault(&addr(1), &addr(2), &[3; 32], &key);
+        let ix = initialize_vault(&addr(7), &addr(1), &addr(2), &[3; 32], &key);
+        assert_eq!(ix.program_id, addr(7));
         assert!(ix.accounts[0].is_signer && ix.accounts[0].is_writable);
         assert!(!ix.accounts[1].is_signer && ix.accounts[1].is_writable);
         assert_eq!(ix.accounts[2].pubkey, SYSTEM_PROGRAM);
@@ -206,6 +209,14 @@ mod tests {
                 domain: &[3; 32],
                 public_key: &key,
             })
+        );
+    }
+
+    #[test]
+    fn each_deployment_has_its_own_vault_for_a_key_and_domain() {
+        assert_ne!(
+            vault_address(&addr(7), &[1; 32], &[2; 32]),
+            vault_address(&addr(8), &[1; 32], &[2; 32])
         );
     }
 

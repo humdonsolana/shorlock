@@ -1,6 +1,7 @@
 mod amount;
 mod approval;
 mod cli;
+mod cluster;
 mod commands;
 mod config;
 mod errors;

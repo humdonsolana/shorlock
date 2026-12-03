@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use mollusk_svm::result::ProgramResult;
 use shorlock_interface::{
-    HostSha256 as Host, VaultError, VaultHeader, Withdrawal, SIGNATURE_LEN, WITHDRAW,
+    HostSha256 as Host, VaultError, VaultHeader, Withdrawal, COUNTER_RANGE, SIGNATURE_LEN, WITHDRAW,
 };
 use solana_account::Account;
 use solana_instruction::{AccountMeta, Instruction};
@@ -13,16 +13,6 @@ use solana_program_error::ProgramError;
 use solana_pubkey::Pubkey;
 
 const EXPIRY: u64 = START_SLOT + 100;
-
-fn expect(scenario: &Scenario, instruction: &Instruction, error: VaultError) {
-    let result = scenario.run(instruction);
-    assert_eq!(
-        result.program_result,
-        vault_error(error),
-        "expected {}",
-        error.name()
-    );
-}
 
 fn assert_withdrew(scenario: &Scenario, label: &str) {
     let result = scenario.run(&scenario.signed());
@@ -281,6 +271,46 @@ fn an_approval_for_another_deployment_fails() {
 }
 
 #[test]
+fn an_approval_never_crosses_deployments() {
+    // Shorlock runs under its own program ID on each cluster, so the same key in
+    // the same domain has one vault per deployment, and an approval names its own.
+    let here = Scenario::new(spl_token());
+    let there = Scenario::build_at(
+        other_deployment(),
+        spl_token(),
+        here.mint,
+        here.mint_account.clone(),
+        here.key.clone(),
+        here.vault.domain,
+    );
+    assert_ne!(there.vault.address, here.vault.address);
+
+    // Everything about the other deployment's withdrawal is right except the
+    // program ID the key signed: the program checks it against its own address.
+    let signed_for_here = Withdrawal {
+        program_id: here.vault.program.to_bytes(),
+        ..there.withdrawal(AMOUNT, EXPIRY)
+    };
+    let signature = there.sign(&signed_for_here);
+    expect(
+        &there,
+        &there.instruction(AMOUNT, EXPIRY, &signature),
+        VaultError::InvalidSignature,
+    );
+
+    // This deployment's approval, sent unchanged to the other one, names a vault
+    // the other deployment does not own.
+    let mut moved = here.signed();
+    moved.program_id = there.vault.program;
+    assert_eq!(
+        here.run(&moved).program_result,
+        vault_error(VaultError::InvalidVault)
+    );
+
+    assert_withdrew(&there, "another deployment");
+}
+
+#[test]
 fn an_approval_expires_after_its_slot() {
     let mut scenario = Scenario::new(spl_token());
     let instruction = scenario.signed();
@@ -459,6 +489,80 @@ fn malformed_signatures_are_rejected_without_panicking() {
     assert_eq!(
         scenario.run(&empty).program_result,
         ProgramResult::Failure(ProgramError::InvalidInstructionData)
+    );
+}
+
+#[test]
+fn random_damage_to_a_signature_never_verifies() {
+    // 64 seeded corruptions of a valid signature: single bit flips anywhere,
+    // padding included (the decoder requires it to be zero), rewritten bytes,
+    // random bodies after the 40-byte nonce, and wholly random signatures.
+    let scenario = Scenario::new(spl_token());
+    let valid = scenario.sign(&scenario.withdrawal(AMOUNT, EXPIRY));
+    let mut state = 0x5348_4f52_4c4f_434b_u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for round in 0..64 {
+        let mut signature = valid;
+        let index = next() as usize % SIGNATURE_LEN;
+        match round % 4 {
+            0 => signature[index] ^= 1 << (next() % 8),
+            1 => signature[index] ^= next() as u8 | 1,
+            2 => signature[41..]
+                .iter_mut()
+                .for_each(|byte| *byte = next() as u8),
+            _ => signature.iter_mut().for_each(|byte| *byte = next() as u8),
+        }
+        expect(
+            &scenario,
+            &scenario.instruction(AMOUNT, EXPIRY, &signature),
+            VaultError::InvalidSignature,
+        );
+    }
+}
+
+#[test]
+fn the_last_counter_value_is_never_spent() {
+    // After u64::MAX withdrawals the counter cannot advance. Wrapping to zero
+    // would revive the vault's first approval, so the program refuses instead.
+    let mut scenario = Scenario::new(spl_token());
+    scenario.vault_account.data[COUNTER_RANGE].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert_eq!(
+        scenario.run(&scenario.signed()).program_result,
+        ProgramResult::Failure(ProgramError::ArithmeticOverflow)
+    );
+}
+
+#[test]
+fn an_approval_names_its_token_program() {
+    // Submitted under the other token program, the mint is not that program's.
+    let scenario = Scenario::new(spl_token());
+    let mut instruction = scenario.signed();
+    instruction.accounts[4].pubkey = token_2022();
+    let mut accounts = scenario.accounts();
+    accounts[4] = (token_2022(), program_account(&token_2022()));
+    assert_eq!(
+        scenario
+            .mollusk
+            .process_instruction(&instruction, &accounts)
+            .program_result,
+        vault_error(VaultError::InvalidMint)
+    );
+
+    // Signed for the other token program, submitted with the right one.
+    let scenario = Scenario::new(token_2022());
+    let withdrawal = Withdrawal {
+        token_program: spl_token().to_bytes(),
+        ..scenario.withdrawal(AMOUNT, EXPIRY)
+    };
+    expect(
+        &scenario,
+        &scenario.instruction(AMOUNT, EXPIRY, &scenario.sign(&withdrawal)),
+        VaultError::InvalidSignature,
     );
 }
 

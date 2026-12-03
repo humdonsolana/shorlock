@@ -10,8 +10,8 @@ use pqcrypto_falcon::falcon512;
 use pqcrypto_traits::sign::{DetachedSignature, PublicKey};
 use shorlock_interface::{
     encode_initialize_vault, encode_withdraw, key_hash, HostSha256 as Host, VaultError,
-    VaultHeader, Withdrawal, ID, PUBLIC_KEY_LEN, SIGNATURE_LEN, TOKEN_2022_PROGRAM_ID,
-    TOKEN_PROGRAM_ID, VAULT_SEED,
+    VaultHeader, Withdrawal, DEVNET_PROGRAM_ID, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+    TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, VAULT_SEED,
 };
 use solana_account::Account;
 use solana_instruction::{AccountMeta, Instruction};
@@ -31,16 +31,31 @@ pub const DEPOSIT: u64 = 1_000_000_000;
 pub const AMOUNT: u64 = 100_000_000;
 pub const DECIMALS: u8 = 6;
 
+// Token-2022 extension types, numbered as `ExtensionType` in spl-token-2022-interface.
+pub const EXT_TRANSFER_FEE_CONFIG: u16 = 1;
+pub const EXT_TRANSFER_FEE_AMOUNT: u16 = 2;
 pub const EXT_MINT_CLOSE_AUTHORITY: u16 = 3;
+pub const EXT_CONFIDENTIAL_TRANSFER_ACCOUNT: u16 = 5;
 pub const EXT_IMMUTABLE_OWNER: u16 = 7;
+pub const EXT_MEMO_TRANSFER: u16 = 8;
+pub const EXT_NON_TRANSFERABLE: u16 = 9;
+pub const EXT_CPI_GUARD: u16 = 11;
 pub const EXT_PERMANENT_DELEGATE: u16 = 12;
+pub const EXT_NON_TRANSFERABLE_ACCOUNT: u16 = 13;
 pub const EXT_TRANSFER_HOOK: u16 = 14;
 pub const EXT_TRANSFER_HOOK_ACCOUNT: u16 = 15;
 pub const EXT_METADATA_POINTER: u16 = 18;
 pub const EXT_TOKEN_METADATA: u16 = 19;
+pub const EXT_PAUSABLE: u16 = 26;
+pub const EXT_PAUSABLE_ACCOUNT: u16 = 27;
 
 pub fn program_id() -> Pubkey {
-    Pubkey::new_from_array(ID)
+    Pubkey::new_from_array(DEVNET_PROGRAM_ID)
+}
+
+/// A second address the same program is deployed at, as on another cluster.
+pub fn other_deployment() -> Pubkey {
+    Pubkey::new_from_array(*b"shorlock-another-deployment-0001")
 }
 
 pub fn spl_token() -> Pubkey {
@@ -54,7 +69,9 @@ pub fn token_2022() -> Pubkey {
 pub fn mollusk() -> Mollusk {
     let elf = std::fs::read(ELF).expect("run scripts/build-program.sh first");
     let mut mollusk = Mollusk::default();
-    mollusk.add_program_with_loader_and_elf(&program_id(), &LOADER_V3, &elf);
+    for program in [program_id(), other_deployment()] {
+        mollusk.add_program_with_loader_and_elf(&program, &LOADER_V3, &elf);
+    }
     token::add_program(&mut mollusk);
     token2022::add_program(&mut mollusk);
     mollusk.warp_to_slot(START_SLOT);
@@ -72,6 +89,7 @@ pub fn program_account(id: &Pubkey) -> Account {
 }
 
 /// A Falcon-512 vault key, generated and used through PQClean.
+#[derive(Clone)]
 pub struct VaultKey {
     pub public: [u8; PUBLIC_KEY_LEN],
     secret: falcon512::SecretKey,
@@ -102,6 +120,8 @@ impl VaultKey {
 
 /// A vault for `public` in `domain`, whether or not it exists yet.
 pub struct TestVault {
+    /// The deployment of the program the vault belongs to.
+    pub program: Pubkey,
     pub public: [u8; PUBLIC_KEY_LEN],
     pub domain: [u8; 32],
     pub address: Pubkey,
@@ -110,10 +130,16 @@ pub struct TestVault {
 
 impl TestVault {
     pub fn new(public: &[u8; PUBLIC_KEY_LEN], domain: [u8; 32]) -> Self {
+        Self::at(program_id(), public, domain)
+    }
+
+    /// The vault for `public` in `domain` under the deployment at `program`.
+    pub fn at(program: Pubkey, public: &[u8; PUBLIC_KEY_LEN], domain: [u8; 32]) -> Self {
         let key_hash = key_hash::<Host>(public);
         let (address, bump) =
-            Pubkey::find_program_address(&[VAULT_SEED, &key_hash, &domain], &program_id());
+            Pubkey::find_program_address(&[VAULT_SEED, &key_hash, &domain], &program);
         Self {
+            program,
             public: *public,
             domain,
             address,
@@ -127,7 +153,7 @@ impl TestVault {
 
     pub fn initialize_instruction(&self, payer: &Pubkey) -> Instruction {
         Instruction {
-            program_id: program_id(),
+            program_id: self.program,
             accounts: vec![
                 AccountMeta::new(*payer, true),
                 AccountMeta::new(self.address, false),
@@ -260,12 +286,32 @@ pub fn token_2022_account_immutable(mint: &Pubkey, owner: &Pubkey, amount: u64) 
     token_2022_account_with(mint, owner, amount, &[(EXT_IMMUTABLE_OWNER, Vec::new())])
 }
 
+/// `account` grown to a multisig's 355 bytes with `account_type` where extended
+/// Token-2022 state keeps its type: a look-alike of a mint or token account.
+pub fn as_multisig(mut account: Account, account_type: u8) -> Account {
+    account.data.resize(355, 0);
+    account.data[165] = account_type;
+    account.lamports = Mollusk::default().sysvars.rent.minimum_balance(355);
+    account
+}
+
 pub fn token_amount(account: &Account) -> u64 {
     u64::from_le_bytes(account.data[64..72].try_into().unwrap())
 }
 
 pub fn vault_error(error: VaultError) -> ProgramResult {
     ProgramResult::Failure(ProgramError::Custom(error as u32))
+}
+
+/// Runs `instruction` and checks that it fails with `error`.
+pub fn expect(scenario: &Scenario, instruction: &Instruction, error: VaultError) {
+    let result = scenario.run(instruction);
+    assert_eq!(
+        result.program_result,
+        vault_error(error),
+        "expected {}",
+        error.name()
+    );
 }
 
 /// A vault holding `DEPOSIT` tokens and a recipient with an empty token account.
@@ -308,8 +354,20 @@ impl Scenario {
         key: VaultKey,
         domain: [u8; 32],
     ) -> Self {
+        Self::build_at(program_id(), token_program, mint, mint_account, key, domain)
+    }
+
+    /// As `build`, under the deployment at `program`.
+    pub fn build_at(
+        program: Pubkey,
+        token_program: Pubkey,
+        mint: Pubkey,
+        mint_account: Account,
+        key: VaultKey,
+        domain: [u8; 32],
+    ) -> Self {
         let mollusk = mollusk();
-        let vault = TestVault::new(&key.public, domain);
+        let vault = TestVault::at(program, &key.public, domain);
         let vault_account = vault.create(&mollusk);
         let recipient = Pubkey::new_unique();
         Self {
@@ -337,7 +395,7 @@ impl Scenario {
     /// The withdrawal these accounts describe, at the vault's current counter.
     pub fn withdrawal(&self, amount: u64, expiry_slot: u64) -> Withdrawal {
         Withdrawal {
-            program_id: ID,
+            program_id: self.vault.program.to_bytes(),
             vault: self.vault.address.to_bytes(),
             token_program: self.token_program.to_bytes(),
             mint: self.mint.to_bytes(),
@@ -361,7 +419,7 @@ impl Scenario {
         signature: &[u8; SIGNATURE_LEN],
     ) -> Instruction {
         Instruction {
-            program_id: program_id(),
+            program_id: self.vault.program,
             accounts: vec![
                 AccountMeta::new(self.vault.address, false),
                 AccountMeta::new(self.source, false),

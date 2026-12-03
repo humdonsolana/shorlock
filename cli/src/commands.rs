@@ -2,6 +2,7 @@ use crate::{
     amount::{format_amount, parse_amount},
     approval::{Approval, Parsed},
     cli::{ApproveArgs, Context, TransferArgs},
+    cluster::Cluster,
     config, ix,
     key::{self, VaultKey},
     rpc::parse_address,
@@ -10,15 +11,11 @@ use crate::{
     vault,
 };
 use anyhow::{bail, Context as _, Result};
-use shorlock_interface::{Hash, HostSha256, Withdrawal, ID};
+use shorlock_interface::{Hash, HostSha256, Withdrawal};
 use solana_address::Address;
 use solana_hash::Hash as SolanaHash;
 use solana_signer::Signer;
 use std::path::Path;
-
-fn genesis(ctx: &Context) -> Result<Hash> {
-    Ok(ctx.rpc.genesis_hash()?.to_bytes())
-}
 
 fn base58(hash: &Hash) -> String {
     SolanaHash::new_from_array(*hash).to_string()
@@ -50,34 +47,56 @@ pub fn keygen(ctx: &Context) -> Result<()> {
     Ok(())
 }
 
-pub fn program_id() {
-    println!("{}", ix::PROGRAM_ID);
+pub fn program_id(ctx: &Context) -> Result<()> {
+    println!("{}", ctx.cluster()?.program);
+    Ok(())
 }
 
 pub fn address(ctx: &Context) -> Result<()> {
     let key = ctx.vault_key()?;
-    println!("{}", vault::address(&key, &genesis(ctx)?));
+    println!("{}", vault::address(&ctx.cluster()?, &key));
     Ok(())
+}
+
+fn already_exists(vault_address: &Address) {
+    eprintln!("vault {vault_address} already exists");
+    println!("{vault_address}");
 }
 
 pub fn create(ctx: &Context) -> Result<()> {
     let key = ctx.vault_key()?;
-    let domain = genesis(ctx)?;
-    let vault_address = vault::address(&key, &domain);
-    if vault::fetch(&ctx.rpc, &vault_address)?.is_some() {
-        eprintln!("vault {vault_address} already exists");
-        println!("{vault_address}");
+    let cluster = ctx.cluster()?;
+    let vault_address = vault::address(&cluster, &key);
+    if vault::fetch(&ctx.rpc, &cluster.program, &vault_address)?.is_some() {
+        already_exists(&vault_address);
         return Ok(());
     }
     let payer = ctx.fee_payer()?;
-    let instruction =
-        ix::initialize_vault(&payer.pubkey(), &vault_address, &domain, key.public_key());
-    let signature = tx::submit(
+    let instruction = ix::initialize_vault(
+        &cluster.program,
+        &payer.pubkey(),
+        &vault_address,
+        &cluster.genesis,
+        key.public_key(),
+    );
+    let sent = tx::submit(
         &ctx.rpc,
         &payer,
         &[instruction],
-        &ctx.tx_config(CU_VAULT, true),
-    )?;
+        &ctx.tx_config(&cluster, CU_VAULT, true),
+    );
+    // Someone may have created it first. Its address commits to this key and domain, so
+    // whoever did, it is this key's vault.
+    if sent.is_err()
+        && matches!(
+            vault::fetch(&ctx.rpc, &cluster.program, &vault_address),
+            Ok(Some(_))
+        )
+    {
+        already_exists(&vault_address);
+        return Ok(());
+    }
+    let signature = sent?;
     eprintln!("created vault {vault_address} in transaction {signature}");
     println!("{vault_address}");
     Ok(())
@@ -85,8 +104,9 @@ pub fn create(ctx: &Context) -> Result<()> {
 
 pub fn deposit(ctx: &Context, mint: &str, amount: &str) -> Result<()> {
     let key = ctx.vault_key()?;
-    let vault_address = vault::address(&key, &genesis(ctx)?);
-    vault::require(&ctx.rpc, &vault_address)?;
+    let cluster = ctx.cluster()?;
+    let vault_address = vault::address(&cluster, &key);
+    vault::require(&ctx.rpc, &cluster.program, &vault_address)?;
     let mint = token::fetch_mint(&ctx.rpc, &parse_address(mint).context("mint")?)?;
     mint.ensure_supported()?;
     let raw = parse_amount(amount, mint.decimals)?;
@@ -137,7 +157,7 @@ pub fn deposit(ctx: &Context, mint: &str, amount: &str) -> Result<()> {
         &ctx.rpc,
         &payer,
         &instructions,
-        &ctx.tx_config(CU_DEPOSIT, true),
+        &ctx.tx_config(&cluster, CU_DEPOSIT, true),
     )?;
     eprintln!(
         "deposited {} into {destination} in transaction {signature}",
@@ -149,7 +169,7 @@ pub fn deposit(ctx: &Context, mint: &str, amount: &str) -> Result<()> {
 
 pub fn balance(ctx: &Context) -> Result<()> {
     let key = ctx.vault_key()?;
-    let vault_address = vault::address(&key, &genesis(ctx)?);
+    let vault_address = vault::address(&ctx.cluster()?, &key);
     let accounts = token::token_accounts(&ctx.rpc, &vault_address)?;
     if accounts.is_empty() {
         eprintln!("vault {vault_address} holds no tokens");
@@ -214,12 +234,12 @@ fn check_source(
 /// are a deposit-time question, so tokens already inside can always leave.
 fn sign_withdrawal(
     ctx: &Context,
+    cluster: &Cluster,
     key: &VaultKey,
-    genesis_hash: &Hash,
     vault_address: &Address,
     args: &TransferArgs,
 ) -> Result<Approval> {
-    let vault = vault::require(&ctx.rpc, vault_address)?;
+    let vault = vault::require(&ctx.rpc, &cluster.program, vault_address)?;
     if vault.header.key_hash != key.fingerprint() {
         eprintln!(
             "warning: vault {vault_address} belongs to a different key; the program will reject this approval"
@@ -246,7 +266,7 @@ fn sign_withdrawal(
         .checked_add(args.expires_in)
         .context("--expires-in is too large")?;
     let withdrawal = Withdrawal {
-        program_id: ID,
+        program_id: cluster.program.to_bytes(),
         vault: vault_address.to_bytes(),
         token_program: mint.token_program.to_bytes(),
         mint: mint.address.to_bytes(),
@@ -266,7 +286,7 @@ fn sign_withdrawal(
         vault.header.counter
     );
     Ok(Approval::new(
-        genesis_hash,
+        &cluster.genesis,
         &withdrawal,
         mint.decimals,
         &signature,
@@ -275,12 +295,12 @@ fn sign_withdrawal(
 
 pub fn approve(ctx: &Context, args: &ApproveArgs) -> Result<()> {
     let key = ctx.vault_key()?;
-    let genesis_hash = genesis(ctx)?;
+    let cluster = ctx.cluster()?;
     let vault_address = match &args.vault {
         Some(text) => parse_address(text).context("--vault")?,
-        None => vault::address(&key, &genesis_hash),
+        None => vault::address(&cluster, &key),
     };
-    let approval = sign_withdrawal(ctx, &key, &genesis_hash, &vault_address, &args.transfer)?;
+    let approval = sign_withdrawal(ctx, &cluster, &key, &vault_address, &args.transfer)?;
     let json = approval.to_json()?;
     match &args.out {
         Some(path) => {
@@ -292,26 +312,35 @@ pub fn approve(ctx: &Context, args: &ApproveArgs) -> Result<()> {
     Ok(())
 }
 
+/// Refuses an approval signed for another cluster or for another Shorlock program.
+fn check_target(cluster: &Cluster, parsed: &Parsed) -> Result<()> {
+    if parsed.genesis_hash != cluster.genesis {
+        bail!(
+            "this approval is for the cluster with genesis hash {}, but this cluster's genesis hash is {}",
+            base58(&parsed.genesis_hash),
+            base58(&cluster.genesis)
+        );
+    }
+    let program = addr(&parsed.withdrawal.program_id);
+    if program != cluster.program {
+        bail!(
+            "this approval is for program {program}, but the Shorlock program on this cluster is {}",
+            cluster.program
+        );
+    }
+    Ok(())
+}
+
 /// Sends a parsed approval. Checks only that it targets this cluster and program: whether
 /// it is valid is the program's call, which simulation shows before any fee is paid.
-fn submit_parsed(ctx: &Context, parsed: &Parsed, simulate: bool) -> Result<String> {
-    let cluster = genesis(ctx)?;
-    if parsed.genesis_hash != cluster {
-        bail!(
-            "this approval is for the cluster with genesis hash {}, but {} has {}",
-            base58(&parsed.genesis_hash),
-            ctx.rpc.url(),
-            base58(&cluster)
-        );
-    }
+fn submit_parsed(
+    ctx: &Context,
+    cluster: &Cluster,
+    parsed: &Parsed,
+    simulate: bool,
+) -> Result<String> {
+    check_target(cluster, parsed)?;
     let withdrawal = &parsed.withdrawal;
-    if withdrawal.program_id != ID {
-        bail!(
-            "this approval is for program {}, but this client submits to {}",
-            addr(&withdrawal.program_id),
-            ix::PROGRAM_ID
-        );
-    }
     let payer = ctx.fee_payer()?;
     let mint = addr(&withdrawal.mint);
     let recipient = addr(&withdrawal.recipient);
@@ -332,7 +361,7 @@ fn submit_parsed(ctx: &Context, parsed: &Parsed, simulate: bool) -> Result<Strin
         &ctx.rpc,
         &payer,
         &instructions,
-        &ctx.tx_config(CU_VAULT, simulate),
+        &ctx.tx_config(cluster, CU_VAULT, simulate),
     )?;
     eprintln!(
         "withdrew {} of {mint} to {recipient} in transaction {signature}",
@@ -343,17 +372,17 @@ fn submit_parsed(ctx: &Context, parsed: &Parsed, simulate: bool) -> Result<Strin
 
 pub fn submit(ctx: &Context, path: &Path, simulate: bool) -> Result<()> {
     let parsed = Approval::read(path)?.parse()?;
-    let signature = submit_parsed(ctx, &parsed, simulate)?;
+    let signature = submit_parsed(ctx, &ctx.cluster()?, &parsed, simulate)?;
     println!("{signature}");
     Ok(())
 }
 
 pub fn withdraw(ctx: &Context, args: &TransferArgs) -> Result<()> {
     let key = ctx.vault_key()?;
-    let genesis_hash = genesis(ctx)?;
-    let vault_address = vault::address(&key, &genesis_hash);
-    let approval = sign_withdrawal(ctx, &key, &genesis_hash, &vault_address, args)?;
-    let signature = submit_parsed(ctx, &approval.parse()?, true)?;
+    let cluster = ctx.cluster()?;
+    let vault_address = vault::address(&cluster, &key);
+    let approval = sign_withdrawal(ctx, &cluster, &key, &vault_address, args)?;
+    let signature = submit_parsed(ctx, &cluster, &approval.parse()?, true)?;
     println!("{signature}");
     Ok(())
 }
@@ -367,12 +396,13 @@ pub fn status(ctx: &Context, approval: Option<&Path>) -> Result<()> {
 
 fn vault_status(ctx: &Context) -> Result<()> {
     let key = ctx.vault_key()?;
-    let vault_address = vault::address(&key, &genesis(ctx)?);
+    let cluster = ctx.cluster()?;
+    let vault_address = vault::address(&cluster, &key);
     println!("cluster   {}", ctx.rpc.url());
-    println!("program   {}", ix::PROGRAM_ID);
+    println!("program   {}", cluster.program);
     println!("vault     {vault_address}");
     println!("key hash  {}", base58(&key.fingerprint()));
-    match vault::fetch(&ctx.rpc, &vault_address)? {
+    match vault::fetch(&ctx.rpc, &cluster.program, &vault_address)? {
         Some(vault) => {
             println!("state     created");
             println!("counter   {}", vault.header.counter);
@@ -384,6 +414,7 @@ fn vault_status(ctx: &Context) -> Result<()> {
 
 fn approval_status(ctx: &Context, path: &Path) -> Result<()> {
     let parsed = Approval::read(path)?.parse()?;
+    let cluster = ctx.cluster()?;
     let withdrawal = &parsed.withdrawal;
     println!("vault        {}", addr(&withdrawal.vault));
     println!(
@@ -394,24 +425,18 @@ fn approval_status(ctx: &Context, path: &Path) -> Result<()> {
     println!("recipient    {}", addr(&withdrawal.recipient));
     println!("counter      {}", withdrawal.counter);
     println!("expiry slot  {}", withdrawal.expiry_slot);
-    println!("status       {}", verdict(ctx, &parsed)?);
+    println!("status       {}", verdict(ctx, &cluster, &parsed)?);
     Ok(())
 }
 
 /// What the program would say about an approval right now, checked the way it checks.
-fn verdict(ctx: &Context, parsed: &Parsed) -> Result<String> {
+fn verdict(ctx: &Context, cluster: &Cluster, parsed: &Parsed) -> Result<String> {
+    if let Err(error) = check_target(cluster, parsed) {
+        return Ok(format!("not for this cluster: {error}"));
+    }
     let withdrawal = &parsed.withdrawal;
-    if parsed.genesis_hash != genesis(ctx)? {
-        return Ok("for another cluster".to_owned());
-    }
-    if withdrawal.program_id != ID {
-        return Ok(format!(
-            "for another program ({})",
-            addr(&withdrawal.program_id)
-        ));
-    }
     let vault_address = addr(&withdrawal.vault);
-    let Some(vault) = vault::fetch(&ctx.rpc, &vault_address)? else {
+    let Some(vault) = vault::fetch(&ctx.rpc, &cluster.program, &vault_address)? else {
         return Ok(format!("invalid: no vault at {vault_address}"));
     };
     let counter = vault.header.counter;
@@ -481,4 +506,65 @@ fn verdict(ctx: &Context, parsed: &Parsed) -> Result<String> {
         "ready: valid for {} more slots",
         withdrawal.expiry_slot - slot
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shorlock_interface::{SIGNATURE_LEN, TOKEN_PROGRAM_ID};
+
+    const GENESIS: Hash = [8; 32];
+    const PROGRAM: Address = Address::new_from_array([7; 32]);
+
+    fn here() -> Cluster {
+        Cluster {
+            genesis: GENESIS,
+            program: PROGRAM,
+        }
+    }
+
+    fn approval(genesis_hash: Hash, program: Address) -> Parsed {
+        Parsed {
+            genesis_hash,
+            withdrawal: Withdrawal {
+                program_id: program.to_bytes(),
+                vault: [1; 32],
+                token_program: TOKEN_PROGRAM_ID,
+                mint: [3; 32],
+                source: [4; 32],
+                destination: [5; 32],
+                recipient: [6; 32],
+                amount: 100,
+                counter: 0,
+                expiry_slot: 1_000,
+            },
+            decimals: 6,
+            signature: [0x39; SIGNATURE_LEN],
+        }
+    }
+
+    fn refusal(parsed: &Parsed) -> String {
+        check_target(&here(), parsed).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn accepts_an_approval_for_this_cluster_and_program() {
+        check_target(&here(), &approval(GENESIS, PROGRAM)).unwrap();
+    }
+
+    #[test]
+    fn refuses_an_approval_for_another_cluster() {
+        assert_eq!(
+            refusal(&approval([9; 32], PROGRAM)),
+            "this approval is for the cluster with genesis hash cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN, but this cluster's genesis hash is YMN9Qj5jPNp7j14VPcML1B6xGgcPWVZUGLFU3Mnyfaf"
+        );
+    }
+
+    #[test]
+    fn refuses_an_approval_for_another_shorlock_program() {
+        assert_eq!(
+            refusal(&approval(GENESIS, Address::new_from_array([2; 32]))),
+            "this approval is for program 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR, but the Shorlock program on this cluster is US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx"
+        );
+    }
 }

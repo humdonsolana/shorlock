@@ -1,4 +1,4 @@
-use crate::{error::fail, hash::ProgramSha256, PROGRAM_ID};
+use crate::{error::fail, hash::ProgramSha256};
 use pinocchio::{
     cpi::{Seed, Signer},
     error::ProgramError,
@@ -14,6 +14,7 @@ use solana_falcon512::Falcon512Pubkey;
 
 /// Creates the vault for `public_key` in `domain`, with its counter at zero.
 pub fn initialize_vault(
+    program_id: &Address,
     accounts: &mut [AccountView],
     domain: &Hash,
     public_key: &[u8; PUBLIC_KEY_LEN],
@@ -27,7 +28,7 @@ pub fn initialize_vault(
     let prepared_key = prepare_key(public_key)?;
     let key_hash = key_hash::<ProgramSha256>(public_key);
     let (expected, bump) =
-        Address::find_program_address(&[VAULT_SEED, &key_hash, domain], &PROGRAM_ID);
+        Address::find_program_address(&[VAULT_SEED, &key_hash, domain], program_id);
     if vault.address() != &expected {
         return Err(fail(VaultError::InvalidVaultAddress));
     }
@@ -50,7 +51,7 @@ pub fn initialize_vault(
             to: vault,
             lamports: rent,
             space: VAULT_LEN as u64,
-            owner: &PROGRAM_ID,
+            owner: program_id,
         }
         .invoke_signed(&signer)?;
     } else {
@@ -72,7 +73,7 @@ pub fn initialize_vault(
         .invoke_signed(&signer)?;
         Assign {
             account: vault,
-            owner: &PROGRAM_ID,
+            owner: program_id,
         }
         .invoke_signed(&signer)?;
     }
