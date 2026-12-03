@@ -1,0 +1,27 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --exclude shorlock-vault --locked
+      - run: python3 -I tests/reference/shorlock_ref.py --check crates/interface/tests/vectors.json
+  program:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      # The same Agave release as the verified-build image, solana-verifiable-build:4.3.0.
+      - run: sh -c "$(curl -sSfL https://release.anza.xyz/v4.3.0/install)"
+      - run: echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - run: scripts/build-program.sh
+      - run: cargo test -p shorlock-vault --locked

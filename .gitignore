@@ -1,0 +1,5 @@
+/target
+*.tmp
+__pycache__/
+# Program and deployer keypairs never live in the repository.
+*-keypair.json

@@ -1,0 +1,21 @@
+[package]
+name = "shorlock-interface"
+description = "Account layouts, instruction encodings and signed digests shared by the Shorlock vault and its clients"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+sha2 = { workspace = true, optional = true }
+
+[features]
+host = ["dep:sha2"]
+
+[dev-dependencies]
+shorlock-interface = { path = ".", features = ["host"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+solana-address = { version = "2.9.0", features = ["curve25519", "decode"] }
