@@ -1,5 +1,5 @@
 use crate::{errors, ix, rpc::Rpc};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use solana_address::Address;
 use solana_hash::Hash;
@@ -103,7 +103,10 @@ pub fn submit(
     for attempt in 1..=MAX_ATTEMPTS {
         // An earlier attempt can still land right as its blockhash expires.
         if let Some(signature) = &previous {
-            if let Some(status) = rpc.signature_status(signature)? {
+            if let Some(status) = rpc
+                .signature_status(signature)
+                .with_context(|| may_have_landed(signature))?
+            {
                 if let Some(err) = status.err {
                     bail!(
                         "transaction {signature} failed: {}",
@@ -139,7 +142,10 @@ pub fn submit(
         let started = Instant::now();
         while started.elapsed() < CONFIRM_TIMEOUT {
             thread::sleep(POLL_INTERVAL);
-            match rpc.signature_status(&signature)? {
+            match rpc
+                .signature_status(&signature)
+                .with_context(|| may_have_landed(&signature))?
+            {
                 Some(status) => {
                     if let Some(err) = status.err {
                         bail!(
@@ -151,7 +157,12 @@ pub fn submit(
                         return Ok(signature);
                     }
                 }
-                None if !rpc.is_blockhash_valid(&blockhash)? => break,
+                None if !rpc
+                    .is_blockhash_valid(&blockhash)
+                    .with_context(|| may_have_landed(&signature))? =>
+                {
+                    break
+                }
                 None => {}
             }
         }
@@ -161,6 +172,15 @@ pub fn submit(
         previous = Some(signature);
     }
     bail!("transaction not confirmed after {MAX_ATTEMPTS} attempts")
+}
+
+/// Context for an RPC failure after a transaction went out, when it may already
+/// have landed and sending it again could repeat it.
+fn may_have_landed(signature: &str) -> String {
+    format!(
+        "transaction {signature} was sent but its status could not be read, so it may have landed; \
+         check it with `solana confirm {signature}` before running this again"
+    )
 }
 
 #[cfg(test)]
