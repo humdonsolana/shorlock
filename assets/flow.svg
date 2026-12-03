@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="344" viewBox="0 0 1200 344" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+  <title>How a Shorlock withdrawal works</title>
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1da4f5"/>
+      <stop offset=".5" stop-color="#1674fa"/>
+      <stop offset="1" stop-color="#164ef9"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#6f7584"/>
+    </marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="1199" height="343" rx="24" fill="#090b10" stroke="#2b2e37"/>
+  <text x="600" y="50" text-anchor="middle" fill="#f5f4f1" font-size="24" font-weight="700">How a withdrawal works</text>
+
+  <!-- five steps -->
+  <g fill="#12151d" stroke="#2b2e37">
+    <rect x="20.5" y="84.5" width="204" height="140" rx="16"/>
+    <rect x="259.5" y="84.5" width="204" height="140" rx="16"/>
+    <rect x="498.5" y="84.5" width="204" height="140" rx="16"/>
+    <rect x="737.5" y="84.5" width="204" height="140" rx="16"/>
+    <rect x="976.5" y="84.5" width="204" height="140" rx="16"/>
+  </g>
+  <g fill="#1da4f5" font-size="13" font-weight="700" letter-spacing="1">
+    <text x="40" y="112">STEP 1</text>
+    <text x="279" y="112">STEP 2</text>
+    <text x="518" y="112">STEP 3</text>
+    <text x="757" y="112">STEP 4</text>
+    <text x="996" y="112">STEP 5</text>
+  </g>
+  <g fill="#f5f4f1" font-size="17" font-weight="600">
+    <text x="40" y="142">Deposit</text>
+    <text x="279" y="142">Vault key signs</text>
+    <text x="518" y="142">Anyone relays</text>
+    <text x="757" y="142">Program verifies</text>
+    <text x="996" y="142">Counter advances</text>
+  </g>
+  <g fill="#b4b8c0" font-size="14.5">
+    <text x="40" y="170">Any wallet sends</text>
+    <text x="40" y="190">tokens to a token</text>
+    <text x="40" y="210">account the vault owns</text>
+    <text x="279" y="170">Falcon-512 over the</text>
+    <text x="279" y="190">amount, destination,</text>
+    <text x="279" y="210">counter and deadline</text>
+    <text x="518" y="170">Any Solana wallet</text>
+    <text x="518" y="190">sends it and pays</text>
+    <text x="518" y="210">the fee</text>
+    <text x="757" y="170">Checks the signature</text>
+    <text x="757" y="190">on-chain, then moves</text>
+    <text x="757" y="210">exactly that</text>
+    <text x="996" y="170">The vault's counter</text>
+    <text x="996" y="190">goes up by one, so</text>
+    <text x="996" y="210">the approval is spent</text>
+  </g>
+  <g stroke="#6f7584" stroke-width="2" marker-end="url(#arrow)">
+    <line x1="227" y1="155" x2="256" y2="155"/>
+    <line x1="466" y1="155" x2="495" y2="155"/>
+    <line x1="705" y1="155" x2="734" y2="155"/>
+    <line x1="944" y1="155" x2="973" y2="155"/>
+  </g>
+
+  <!-- what the signature covers -->
+  <rect x="21" y="250" width="1159" height="70" rx="14" fill="none" stroke="url(#brand)" stroke-width="2"/>
+  <text x="600" y="278" text-anchor="middle" fill="#f5f4f1" font-size="17" font-weight="600">One signature approves one exact withdrawal, once, until its deadline.</text>
+  <text x="600" y="302" text-anchor="middle" fill="#b4b8c0" font-size="14.5">It covers the program, vault, token program, mint, source, destination, recipient, amount, counter and expiry slot.</text>
+</svg>

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+  <title>Shorlock: a Solana token vault whose withdrawals need a separate post-quantum signature</title>
+  <defs>
+    <radialGradient id="glow" cx="220" cy="190" r="300" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1da4f5" stop-opacity=".22"/>
+      <stop offset=".55" stop-color="#164ef9" stop-opacity=".07"/>
+      <stop offset="1" stop-color="#164ef9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rule" x1="404" y1="0" x2="1110" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1da4f5"/>
+      <stop offset=".5" stop-color="#1674fa"/>
+      <stop offset="1" stop-color="#164ef9" stop-opacity="0"/>
+    </linearGradient>
+    <path id="shorlock-upper" d="M561 244H896C902 244 904 249 901 254L794 434Q791 439 785 439H616Q608 439 608 447V551Q608 559 600 559H456C398 559 350 506 350 443C350 342 449 244 561 244Z"/>
+    <path id="shorlock-lower" d="M631 453H773C837 453 890 516 890 584C890 686 810 765 706 765H341Q332 765 336 756L442 579Q446 573 452 573H615Q623 573 623 565V461Q623 453 631 453Z"/>
+    <linearGradient id="shorlock-upper-blue" x1="408" y1="268" x2="690" y2="560" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1da4f5"/>
+      <stop offset=".39" stop-color="#1674fa"/>
+      <stop offset=".72" stop-color="#164ef9"/>
+      <stop offset="1" stop-color="#1b35e8"/>
+    </linearGradient>
+    <radialGradient id="shorlock-highlight" cx="499" cy="255" r="261" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#34c2f4" stop-opacity=".36"/>
+      <stop offset="1" stop-color="#34c2f4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shorlock-lower-blue" x1="517" y1="534" x2="692" y2="795" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#185dfa"/>
+      <stop offset=".4" stop-color="#1447f9"/>
+      <stop offset=".75" stop-color="#192bdc"/>
+      <stop offset="1" stop-color="#2113b5"/>
+    </linearGradient>
+    <linearGradient id="shorlock-depth" x1="440" y1="310" x2="791" y2="745" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1759bb"/>
+      <stop offset=".53" stop-color="#1630a8"/>
+      <stop offset="1" stop-color="#100976"/>
+    </linearGradient>
+    <clipPath id="shorlock-lower-clip">
+      <use href="#shorlock-lower"/>
+    </clipPath>
+    <filter id="shorlock-recess-shadow" x="421" y="430" width="395" height="175" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="379" rx="24" fill="#090b10" stroke="#2b2e37"/>
+  <rect x="0.5" y="0.5" width="1199" height="379" rx="24" fill="url(#glow)"/>
+
+  <!-- The Shorlock mark, from the site's public/shorlock-mark.svg -->
+  <svg x="92" y="69" width="260" height="242" viewBox="320 229 600 558">
+    <g fill="url(#shorlock-depth)" transform="translate(1 6)">
+      <use href="#shorlock-upper"/>
+      <use href="#shorlock-lower"/>
+    </g>
+    <use href="#shorlock-lower" fill="url(#shorlock-lower-blue)"/>
+    <path d="M442 573H615Q623 573 623 565V461Q623 453 631 453H779" fill="none" stroke="#090d44" stroke-opacity=".75" stroke-width="9" filter="url(#shorlock-recess-shadow)" clip-path="url(#shorlock-lower-clip)"/>
+    <use href="#shorlock-upper" fill="url(#shorlock-upper-blue)"/>
+    <use href="#shorlock-upper" fill="url(#shorlock-highlight)"/>
+  </svg>
+
+  <!-- The Shorlock wordmark, from the site's public/shorlock-wordmark.svg -->
+  <svg x="400" y="92" width="620" height="119" viewBox="240 845 784 150">
+    <g fill="#f8f9ff" fill-rule="evenodd">
+      <path d="M291 882C310 882 324 888 334 900L320 915C311 906 300 901 289 901C279 901 272 905 272 912C272 919 280 922 295 925C320 931 337 937 337 957C337 977 319 990 291 990C271 990 254 983 243 970L258 954C267 963 280 969 292 969C303 969 311 966 311 959C311 952 303 950 287 946C262 940 247 933 247 913C247 895 266 882 291 882Z"/>
+      <path d="M350 850H376V896C383 887 395 882 410 882C434 882 450 899 450 925V988H424V932C424 914 417 905 402 905C386 905 376 915 376 933V988H350Z"/>
+      <path d="M516 882C548 882 571 906 571 936C571 967 548 990 516 990C485 990 461 967 461 936C461 906 485 882 516 882ZM516 905C499 905 486 918 486 936C486 954 499 967 516 967C533 967 546 954 546 936C546 918 533 905 516 905Z"/>
+      <path d="M583 884H609V902C616 890 626 883 640 883Q643 883 645 884V910C643 909 640 909 637 909C620 909 609 920 609 942V988H583Z"/>
+      <path d="M657 850H683V988H657Z"/>
+      <path d="M750 882C781 882 805 906 805 936C805 967 781 990 750 990C719 990 695 967 695 936C695 906 719 882 750 882ZM750 905C733 905 720 918 720 936C720 954 733 967 750 967C767 967 780 954 780 936C780 918 767 905 750 905Z"/>
+      <path d="M868 882C887 882 901 889 911 903L893 919C887 910 879 905 869 905C852 905 839 918 839 936C839 954 852 967 869 967C879 967 887 962 893 953L911 969C901 983 886 990 868 990C837 990 813 967 813 936C813 906 837 882 868 882Z"/>
+      <path d="M923 850H949V923L982 884H1014L972 932L1020 988H988L949 943V988H923Z"/>
+    </g>
+  </svg>
+
+  <rect x="404" y="232" width="706" height="2" fill="url(#rule)"/>
+  <g fill="#b4b8c0" font-size="28">
+    <text x="404" y="276">A Solana token vault whose withdrawals</text>
+    <text x="404" y="314">need a separate post-quantum signature.</text>
+  </g>
+  <text x="404" y="352" fill="#1da4f5" font-size="14" font-weight="600" letter-spacing="3">FALCON-512   ·   SPL TOKEN AND TOKEN-2022   ·   OPEN SOURCE</text>
+</svg>
