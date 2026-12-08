@@ -2,7 +2,17 @@
 
 Shorlock holds tokens, so please report problems privately first.
 
-**Reporting.** Open a private security advisory on this repository or contact the maintainer directly. Include the commit, the cluster and a way to reproduce. You will hear back within 72 hours.
+**Reporting.** Use **Report a vulnerability** under this repository's Security tab, which opens a private advisory. Include the commit, the cluster and a way to reproduce. You will hear back within 72 hours.
+
+**Bounty.** A critical bug in Shorlock earns a bounty paid in $QUBIT from the QUBIT developer wallet. The amount is set by severity: the more a bug puts at risk, the more it pays. Critical means one of these, shown on a local validator or on devnet against the code on `main`:
+
+- tokens leave a vault without a valid Falcon-512 signature over that exact withdrawal, including through a bug in `solana-falcon512` that makes the program accept a signature it should refuse;
+- one approval is accepted twice, after its expiry slot, or by another vault, mint, cluster or deployment;
+- a vault's registered key changes, its counter resets, or someone creates your vault with a different key or blocks it from being created;
+- a supported token gets stuck in a vault where a valid signature cannot take it out, in a way the README does not disclose;
+- the `shorlock` CLI signs a withdrawal other than the one it was asked for.
+
+Each critical bug is paid once, to its first reporter, and one root cause counts as one bug. We pay once we reproduce it. Test only against vaults you created: `scripts/demo-localnet.sh` runs the whole flow on a local validator. Keep the bug private until the fix ships. Other in-scope findings below are welcome, but the bounty pays for critical bugs only. It runs until this file says it has ended.
 
 **In scope.** Moving tokens out of a vault without a valid Falcon-512 signature for that exact withdrawal, getting one approval accepted twice, after its expiry slot, or by another vault, cluster or deployment, changing a vault's registered key or resetting its counter, creating a vault at an address that does not commit to its key and domain, any difference between the Rust code and the Python reference in `tests/reference/`, token handling that lets tokens leave a vault or get stuck in one in a way the README does not disclose, and any client path that signs a withdrawal other than the one it was asked for or deposits a mint that clients must refuse.
 
