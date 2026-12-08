@@ -1,10 +1,16 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Shorlock. A Solana token vault whose withdrawals need a separate post-quantum signature." width="100%">
+  <img src="assets/banner.png" alt="Shorlock by QUBIT. A Solana token vault whose withdrawals need a separate post-quantum signature." width="100%">
 </p>
 
 <p align="center">
   <b>Tokens sit in accounts that no private key controls,<br>and leave only with a Falcon-512 signature over that exact withdrawal.</b><br>
   Open source. Not audited yet, and on devnet first.
+</p>
+
+<p align="center">
+  Built by <a href="https://bornfromqubit.com"><b>QUBIT</b></a> ·
+  <a href="https://x.com/QubitResearch">x.com/QubitResearch</a> ·
+  <a href="SECURITY.md">Bug bounty, paid in $QUBIT</a>
 </p>
 
 <p align="center">
@@ -25,7 +31,7 @@
   </tr>
 </table>
 
-# Shorlock
+# Shorlock by QUBIT
 
 Every Solana wallet address is an ed25519 public key. A quantum computer large enough to run Shor's algorithm could
 work out the private key from the address, and with it move everything the address holds.
