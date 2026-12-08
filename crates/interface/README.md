@@ -59,9 +59,9 @@ The fee payer is just the transaction's payer: anyone can relay a signed withdra
 The vault key signs one 32-byte digest per withdrawal:
 
 ```text
-SHA-256("SHORLOCK-v1" || 0x02 || program_id || vault || token_program || mint
+SHA-256("SHORLOCK-v1" || 0x03 || program_id || vault || token_program || mint
         || source || destination || recipient
-        || amount u64 LE || counter u64 LE || expiry_slot u64 LE)
+        || amount u64 LE || decimals u8 || counter u64 LE || expiry_slot u64 LE)
 ```
 
 `recipient` is the owner of `destination`. `counter` is the vault's counter at signing time. A withdrawal whose destination is its own source moves nothing and still advances the counter; only the vault key can sign one, so its holder can use it to cancel an approval handed out earlier. The program rebuilds this digest from the accounts it was given, the destination's owner field, its own stored counter and the instruction data, so a relayer that changes anything invalidates the signature.

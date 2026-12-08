@@ -23,7 +23,7 @@ import sys
 
 PREFIX = b"SHORLOCK-v1"
 DOMAIN_KEY = 0x01
-DOMAIN_WITHDRAWAL = 0x02
+DOMAIN_WITHDRAWAL = 0x03
 VAULT_SEED = b"vault"
 PDA_MARKER = b"ProgramDerivedAddress"
 
@@ -181,9 +181,10 @@ def withdraw_data(amount: int, expiry_slot: int, signature: bytes) -> bytes:
 
 
 def withdrawal_digest(program_id, vault, token_program, mint, source, destination, recipient,
-                      amount, counter, expiry_slot) -> bytes:
+                      amount, decimals, counter, expiry_slot) -> bytes:
     return sha256(PREFIX, bytes([DOMAIN_WITHDRAWAL]), program_id, vault, token_program, mint,
-                  source, destination, recipient, u64(amount), u64(counter), u64(expiry_slot))
+                  source, destination, recipient, u64(amount), bytes([decimals]), u64(counter),
+                  u64(expiry_slot))
 
 
 def expand(label: str, length: int) -> bytes:
@@ -205,15 +206,17 @@ def vector(inputs: dict) -> dict:
     public_key = bytes.fromhex(inputs["public_key"])
     signature = bytes.fromhex(inputs["signature"])
     amount, counter, expiry_slot = inputs["amount"], inputs["counter"], inputs["expiry_slot"]
+    decimals = inputs["decimals"]
     for value in (amount, counter, expiry_slot):
         assert 0 <= value <= U64_MAX
+    assert 0 <= decimals <= 255
 
     key = key_hash(public_key)
     vault, bump = vault_address(program_id, public_key, domain)
     source = associated_token_address(vault, token_program, mint)
     destination = associated_token_address(recipient, token_program, mint)
     digest = withdrawal_digest(program_id, vault, token_program, mint, source, destination,
-                               recipient, amount, counter, expiry_slot)
+                               recipient, amount, decimals, counter, expiry_slot)
     return {
         **inputs,
         "key_hash": key.hex(),
@@ -228,8 +231,8 @@ def vector(inputs: dict) -> dict:
     }
 
 
-def case(label: str, token_program: str, amount: int, counter: int, expiry_slot: int,
-         domain: bytes | None = None, program_id: str | None = None) -> dict:
+def case(label: str, token_program: str, amount: int, decimals: int, counter: int,
+         expiry_slot: int, domain: bytes | None = None, program_id: str | None = None) -> dict:
     public_key = bytes([0x09]) + expand(label + "/public-key", PUBLIC_KEY_LEN - 1)
     signature = bytes([0x39]) + expand(label + "/signature", SIGNATURE_LEN - 1)
     return {
@@ -241,6 +244,7 @@ def case(label: str, token_program: str, amount: int, counter: int, expiry_slot:
         "mint": b58encode(expand(label + "/mint", 32)),
         "recipient": b58encode(expand(label + "/recipient", 32)),
         "amount": amount,
+        "decimals": decimals,
         "counter": counter,
         "expiry_slot": expiry_slot,
         "signature": signature.hex(),
@@ -256,12 +260,12 @@ def generate() -> list[dict]:
     shared = b58encode(expand("shared/program", 32))
     other = b58encode(expand("other/program", 32))
     inputs = [
-        case("spl-token-first-withdrawal", TOKEN_PROGRAM, 100_000_000, 0, 1_000, MAINNET_GENESIS, shared),
-        case("spl-token-same-key-other-domain", TOKEN_PROGRAM, 100_000_000, 0, 1_000, DEVNET_GENESIS, shared),
-        case("spl-token-same-key-other-deployment", TOKEN_PROGRAM, 100_000_000, 0, 1_000, MAINNET_GENESIS, other),
-        case("token-2022-later-withdrawal", TOKEN_2022_PROGRAM, 42, 7, 350_000_000),
-        case("largest-values", TOKEN_PROGRAM, U64_MAX, U64_MAX - 1, U64_MAX),
-        case("smallest-values", TOKEN_2022_PROGRAM, 1, 0, 0, bytes(32)),
+        case("spl-token-first-withdrawal", TOKEN_PROGRAM, 100_000_000, 6, 0, 1_000, MAINNET_GENESIS, shared),
+        case("spl-token-same-key-other-domain", TOKEN_PROGRAM, 100_000_000, 6, 0, 1_000, DEVNET_GENESIS, shared),
+        case("spl-token-same-key-other-deployment", TOKEN_PROGRAM, 100_000_000, 6, 0, 1_000, MAINNET_GENESIS, other),
+        case("token-2022-later-withdrawal", TOKEN_2022_PROGRAM, 42, 9, 7, 350_000_000),
+        case("largest-values", TOKEN_PROGRAM, U64_MAX, 255, U64_MAX - 1, U64_MAX),
+        case("smallest-values", TOKEN_2022_PROGRAM, 1, 0, 0, 0, bytes(32)),
     ]
     # The first key again, in another domain and then under another deployment of
     # the program: each gives it a different vault.
@@ -286,7 +290,7 @@ def self_test() -> None:
 
 
 INPUT_FIELDS = ("label", "program_id", "domain", "public_key", "token_program", "mint",
-                "recipient", "amount", "counter", "expiry_slot", "signature")
+                "recipient", "amount", "decimals", "counter", "expiry_slot", "signature")
 
 
 def check(path: str) -> int:

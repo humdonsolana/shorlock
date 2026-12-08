@@ -204,6 +204,7 @@ mod tests {
             destination: destination.to_bytes(),
             recipient: recipient.to_bytes(),
             amount: u64::MAX,
+            decimals: 6,
             counter: u64::MAX,
             expiry_slot: u64::MAX,
         };

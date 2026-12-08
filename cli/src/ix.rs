@@ -148,6 +148,7 @@ mod tests {
             destination: [5; 32],
             recipient: [6; 32],
             amount: 100_000_000,
+            decimals: 6,
             counter: 2,
             expiry_slot: 1_000,
         }

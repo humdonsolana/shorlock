@@ -403,6 +403,7 @@ impl Scenario {
             destination: self.destination.to_bytes(),
             recipient: self.recipient.to_bytes(),
             amount,
+            decimals: self.mint_account.data[44],
             counter: self.counter(),
             expiry_slot,
         }

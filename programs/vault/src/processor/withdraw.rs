@@ -45,6 +45,7 @@ pub fn withdraw(
         destination: *destination.address().as_array(),
         recipient: tokens.recipient,
         amount,
+        decimals: tokens.decimals,
         counter: header.counter,
         expiry_slot,
     }

@@ -275,6 +275,7 @@ fn sign_withdrawal(
             .to_bytes(),
         recipient: recipient.to_bytes(),
         amount,
+        decimals: mint.decimals,
         counter: vault.header.counter,
         expiry_slot,
     };
@@ -285,12 +286,7 @@ fn sign_withdrawal(
         mint.address,
         vault.header.counter
     );
-    Ok(Approval::new(
-        &cluster.genesis,
-        &withdrawal,
-        mint.decimals,
-        &signature,
-    ))
+    Ok(Approval::new(&cluster.genesis, &withdrawal, &signature))
 }
 
 pub fn approve(ctx: &Context, args: &ApproveArgs) -> Result<()> {
@@ -365,7 +361,7 @@ fn submit_parsed(
     )?;
     eprintln!(
         "withdrew {} of {mint} to {recipient} in transaction {signature}",
-        format_amount(withdrawal.amount, parsed.decimals)
+        format_amount(withdrawal.amount, parsed.withdrawal.decimals)
     );
     Ok(signature)
 }
@@ -419,7 +415,7 @@ fn approval_status(ctx: &Context, path: &Path) -> Result<()> {
     println!("vault        {}", addr(&withdrawal.vault));
     println!(
         "amount       {} of {}",
-        format_amount(withdrawal.amount, parsed.decimals),
+        format_amount(withdrawal.amount, parsed.withdrawal.decimals),
         addr(&withdrawal.mint)
     );
     println!("recipient    {}", addr(&withdrawal.recipient));
@@ -499,7 +495,7 @@ fn verdict(ctx: &Context, cluster: &Cluster, parsed: &Parsed) -> Result<String> 
     if held < withdrawal.amount {
         return Ok(format!(
             "signed, but the vault holds only {}",
-            format_amount(held, parsed.decimals)
+            format_amount(held, parsed.withdrawal.decimals)
         ));
     }
     Ok(format!(
@@ -535,10 +531,10 @@ mod tests {
                 destination: [5; 32],
                 recipient: [6; 32],
                 amount: 100,
+                decimals: 6,
                 counter: 0,
                 expiry_slot: 1_000,
             },
-            decimals: 6,
             signature: [0x39; SIGNATURE_LEN],
         }
     }

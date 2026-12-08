@@ -21,6 +21,7 @@ struct Vector {
     mint: String,
     recipient: String,
     amount: u64,
+    decimals: u8,
     counter: u64,
     expiry_slot: u64,
     signature: String,
@@ -98,6 +99,7 @@ fn matches_python_reference() {
             destination: *destination.as_array(),
             recipient: *recipient.as_array(),
             amount: v.amount,
+            decimals: v.decimals,
             counter: v.counter,
             expiry_slot: v.expiry_slot,
         };

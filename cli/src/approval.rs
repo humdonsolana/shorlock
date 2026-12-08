@@ -7,11 +7,11 @@ use solana_address::Address;
 use solana_hash::Hash as SolanaHash;
 use std::{fs, path::Path};
 
-pub const APPROVAL_VERSION: u8 = 1;
+pub const APPROVAL_VERSION: u8 = 2;
 
 /// A signed withdrawal, as a self-contained JSON document anyone can submit.
 ///
-/// Every field except `version`, `genesis_hash` and `decimals` is part of the signed digest;
+/// Every field except `version` and `genesis_hash` is part of the signed digest;
 /// `amount` is in base units, as a string so JavaScript readers keep every digit.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Approval {
@@ -36,7 +36,6 @@ pub struct Approval {
 pub struct Parsed {
     pub genesis_hash: Hash,
     pub withdrawal: Withdrawal,
-    pub decimals: u8,
     pub signature: [u8; SIGNATURE_LEN],
 }
 
@@ -54,7 +53,6 @@ impl Approval {
     pub fn new(
         genesis_hash: &Hash,
         withdrawal: &Withdrawal,
-        decimals: u8,
         signature: &[u8; SIGNATURE_LEN],
     ) -> Self {
         Self {
@@ -64,7 +62,7 @@ impl Approval {
             vault: text(&withdrawal.vault),
             token_program: text(&withdrawal.token_program),
             mint: text(&withdrawal.mint),
-            decimals,
+            decimals: withdrawal.decimals,
             source: text(&withdrawal.source),
             destination: text(&withdrawal.destination),
             recipient: text(&withdrawal.recipient),
@@ -128,10 +126,10 @@ impl Approval {
                 destination: field("destination", &self.destination)?,
                 recipient: field("recipient", &self.recipient)?,
                 amount,
+                decimals: self.decimals,
                 counter: self.counter,
                 expiry_slot: self.expiry_slot,
             },
-            decimals: self.decimals,
             signature,
         })
     }
@@ -153,6 +151,7 @@ mod tests {
             destination: [5; 32],
             recipient: [6; 32],
             amount: u64::MAX,
+            decimals: 6,
             counter: 7,
             expiry_slot: 123_456,
         }
@@ -161,7 +160,7 @@ mod tests {
     #[test]
     fn round_trips_through_json() {
         let signature = [0x39; SIGNATURE_LEN];
-        let approval = Approval::new(&[8; 32], &withdrawal(), 6, &signature);
+        let approval = Approval::new(&[8; 32], &withdrawal(), &signature);
         let json = approval.to_json().unwrap();
         assert!(
             json.contains("\"amount\": \"18446744073709551615\""),
@@ -172,7 +171,7 @@ mod tests {
         let parsed = read.parse().unwrap();
         assert_eq!(parsed.withdrawal, withdrawal());
         assert_eq!(parsed.genesis_hash, [8; 32]);
-        assert_eq!(parsed.decimals, 6);
+        assert_eq!(parsed.withdrawal.decimals, 6);
         assert_eq!(parsed.signature, signature);
     }
 
@@ -181,7 +180,7 @@ mod tests {
         let key = VaultKey::generate().unwrap();
         let signed = withdrawal();
         let signature = key.sign(&signed.digest::<HostSha256>()).unwrap();
-        let mut approval = Approval::new(&[8; 32], &signed, 6, &signature);
+        let mut approval = Approval::new(&[8; 32], &signed, &signature);
         let genuine = approval.parse().unwrap();
         assert!(verify(
             key.public_key(),
@@ -199,9 +198,9 @@ mod tests {
 
     #[test]
     fn rejects_malformed_fields() {
-        let good = Approval::new(&[8; 32], &withdrawal(), 6, &[0x39; SIGNATURE_LEN]);
+        let good = Approval::new(&[8; 32], &withdrawal(), &[0x39; SIGNATURE_LEN]);
         let cases: [fn(&mut Approval); 7] = [
-            |a| a.version = 2,
+            |a| a.version = 1,
             |a| a.amount = "1.5".to_owned(),
             |a| a.amount = "+1".to_owned(),
             |a| a.amount = "18446744073709551616".to_owned(),

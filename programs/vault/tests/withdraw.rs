@@ -133,6 +133,24 @@ fn another_falcon_key_cannot_sign_for_the_vault() {
 }
 
 #[test]
+fn signing_the_wrong_decimals_fails() {
+    // A client told the wrong decimals by its RPC signs the wrong number of base
+    // units; the decimals it signed then disagree with the mint, so the program refuses.
+    let scenario = Scenario::new(spl_token());
+    for decimals in [DECIMALS + 3, DECIMALS - 1, 0] {
+        let withdrawal = Withdrawal {
+            decimals,
+            ..scenario.withdrawal(AMOUNT, EXPIRY)
+        };
+        expect(
+            &scenario,
+            &scenario.instruction(AMOUNT, EXPIRY, &scenario.sign(&withdrawal)),
+            VaultError::InvalidSignature,
+        );
+    }
+}
+
+#[test]
 fn changing_the_amount_fails() {
     let scenario = Scenario::new(spl_token());
     let signature = scenario.sign(&scenario.withdrawal(AMOUNT, EXPIRY));

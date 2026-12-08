@@ -41,8 +41,9 @@ pub const TOKEN_2022_PROGRAM_ID: [u8; 32] = [
 pub const PREFIX: &[u8; 11] = b"SHORLOCK-v1";
 /// Domain byte of a vault key's fingerprint.
 pub const DOMAIN_KEY: u8 = 0x01;
-/// Domain byte of the withdrawal digest the vault key signs.
-pub const DOMAIN_WITHDRAWAL: u8 = 0x02;
+/// Domain byte of the withdrawal digest the vault key signs. 0x02 was a digest
+/// without the mint's decimals; it is never accepted.
+pub const DOMAIN_WITHDRAWAL: u8 = 0x03;
 /// Seed prefix of the vault PDA: `["vault", key_hash, domain]`.
 pub const VAULT_SEED: &[u8] = b"vault";
 
@@ -267,6 +268,10 @@ pub struct Withdrawal {
     pub recipient: Hash,
     /// Amount in the mint's base units.
     pub amount: u64,
+    /// Decimals of the mint. Signed so that a client told the wrong decimals, and
+    /// so led to sign the wrong number of base units, makes an approval the program
+    /// refuses: it checks them against the mint.
+    pub decimals: u8,
     /// The vault counter this approval consumes.
     pub counter: u64,
     /// Last slot at which the approval is valid.
@@ -287,6 +292,7 @@ impl Withdrawal {
             &self.destination,
             &self.recipient,
             &self.amount.to_le_bytes(),
+            &[self.decimals],
             &self.counter.to_le_bytes(),
             &self.expiry_slot.to_le_bytes(),
         ])
@@ -364,6 +370,7 @@ mod tests {
             destination: [6; 32],
             recipient: [7; 32],
             amount: 100,
+            decimals: 6,
             counter: 4,
             expiry_slot: 5_000,
         }
@@ -448,7 +455,7 @@ mod tests {
     fn digest_binds_every_field() {
         let base = withdrawal().digest::<Host>();
         assert_ne!(base, [0; 32]);
-        let changes: [fn(&mut Withdrawal); 10] = [
+        let changes: [fn(&mut Withdrawal); 11] = [
             |w| w.program_id[0] ^= 1,
             |w| w.vault[0] ^= 1,
             |w| w.token_program[0] ^= 1,
@@ -457,6 +464,7 @@ mod tests {
             |w| w.destination[0] ^= 1,
             |w| w.recipient[0] ^= 1,
             |w| w.amount += 1,
+            |w| w.decimals += 1,
             |w| w.counter += 1,
             |w| w.expiry_slot += 1,
         ];

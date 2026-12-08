@@ -54,9 +54,9 @@ hot wallet.
 The vault key signs this digest, built from every account and number in the withdrawal:
 
 ```text
-SHA-256("SHORLOCK-v1" || 0x02 || program_id || vault || token_program || mint
+SHA-256("SHORLOCK-v1" || 0x03 || program_id || vault || token_program || mint
         || source || destination || recipient
-        || amount || counter || expiry_slot)
+        || amount || decimals || counter || expiry_slot)
 ```
 
 The program rebuilds it from the accounts it was given, the destination's owner, its own stored counter and the
