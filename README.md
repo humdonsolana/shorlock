@@ -176,9 +176,9 @@ fixed 4 KiB frames end to end, so a larger one would overwrite its caller's.
 | | |
 |---|---|
 | Program | Devnet: `ShoriTPJzhFjmoomXvYHbu81aRrfki4NHGr8MHHNgLe`. Mainnet will get its own program ID: the same executable runs under a different one on each cluster. |
-| Status | Live on devnet since slot 529,154,482 (2026-12-03), deploy transaction `21frm3wgkvsKkRjz9XLHdyNQyGCqYHGr2rrFwh23aoWDumrPJ1P3oMYUnVJxGDMP6rjWhm4s6rN4W9RsytX2Kgcx`. Not on mainnet. |
+| Status | Live on devnet since slot 529,154,482 (2026-12-03), last upgraded in slot 530,955,100 (2026-12-08), upgrade transaction `2ZKEHw1UAmJUuySrPTejGfy16nhzaHuc8c8PXsd1R9WXKYtFZHfR4yudHUrna1WSZNM1LVdtjZYgdKBm33R9QZT9`. Not on mainnet. |
 | Upgrade authority | `2rw9pUvaM1TV2bUEdJueeTv8uJKjCXFdC1Kx8qj5j3Z8`, held by the developer so devnet can take fixes. Whoever holds it can replace the program and every rule it enforces, so treat devnet vaults as test vaults. |
-| Executable hash | `64e3b27d0a22c3300e4ee0c99d4c7f515f63d5eb172a801c4f78d37b457ac682` for the program source of commit `169b865` built as SBPF v3, the same on every cluster |
+| Executable hash | `98b0eb92bb89997040ebea4f3ee0a5b09f7dfc40e926ca5c51dae2e883be673e` for the program source of commit `006b21d` built as SBPF v3, the same on every cluster |
 | Build image | `solanafoundation/solana-verifiable-build:4.3.0` (`sha256:12fd4c0a0790f0fc41ef74b0cdb6bccc167ba6137eb1adb749bac649481c86bd`) |
 | Audit | Not audited, and neither is `solana-falcon512` 0.2.1. Hold only what you can afford to lose. |
 
